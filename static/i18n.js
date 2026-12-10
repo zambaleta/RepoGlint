@@ -314,12 +314,16 @@ const english = Object.freeze({
   "La carpeta no es válida.": "The folder is invalid."
 });
 
+const preferences = globalThis.repoGlintDemo?.preferences ?? localStorage;
 const uiLanguageKey = "repoglint-ui-language";
-const uiLanguage = localStorage.getItem(uiLanguageKey) === "en" ? "en" : "es";
+const uiLanguage = preferences.getItem(uiLanguageKey) === "en" ? "en" : "es";
 const uiLocale = uiLanguage === "en" ? "en-GB" : "es-ES";
 
 function t(message) {
-  return uiLanguage === "en" && Object.hasOwn(english, message) ? english[message] : message;
+  if (uiLanguage !== "en") return message;
+  if (Object.hasOwn(english, message)) return english[message];
+  const demoEnglish = globalThis.repoGlintDemo?.english;
+  return demoEnglish && Object.hasOwn(demoEnglish, message) ? demoEnglish[message] : message;
 }
 
 document.documentElement.lang = uiLanguage;
@@ -345,6 +349,6 @@ uiLanguageName.textContent = nextUiLanguage === "en" ? "English" : "Español";
 uiLanguageButton.setAttribute("aria-label", nextUiLabel);
 uiLanguageButton.title = nextUiLabel;
 uiLanguageButton.onclick = () => {
-  localStorage.setItem(uiLanguageKey, nextUiLanguage);
+  preferences.setItem(uiLanguageKey, nextUiLanguage);
   window.location.reload();
 };

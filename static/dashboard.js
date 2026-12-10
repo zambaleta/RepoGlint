@@ -1,5 +1,6 @@
 "use strict";
 
+const demo = globalThis.repoGlintDemo;
 const $ = id => document.getElementById(id);
 const number = new Intl.NumberFormat(uiLocale);
 const percent = new Intl.NumberFormat(uiLocale, {style: "percent", maximumFractionDigits: 2});
@@ -13,11 +14,11 @@ const totals = ["added", "deleted", "modified", "net"];
 const pageSize = 25;
 for (const suffix of ["theme", "repository", "daily-metric", "team-metric"]) {
   const legacy = "gitpulse-" + suffix;
-  const saved = localStorage.getItem(legacy);
+  const saved = preferences.getItem(legacy);
   if (saved !== null) {
     const key = "repoglint-" + suffix;
-    if (localStorage.getItem(key) === null) localStorage.setItem(key, saved);
-    localStorage.removeItem(legacy);
+    if (preferences.getItem(key) === null) preferences.setItem(key, saved);
+    preferences.removeItem(legacy);
   }
 }
 const state = {
@@ -72,7 +73,7 @@ function color(index) {
 }
 
 function setTheme() {
-  const saved = localStorage.getItem("repoglint-theme");
+  const saved = preferences.getItem("repoglint-theme");
   const dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   const toggle = $("theme");
@@ -98,7 +99,8 @@ async function api(path, options) {
   headers.set("Accept-Language", uiLanguage);
   let response;
   try {
-    response = await fetch(path, {...options, headers});
+    const request = {...options, headers};
+    response = await (demo ? demo.request(path, request) : fetch(path, request));
   } catch {
     throw Error(t("No se pudo completar la petición."));
   }
@@ -108,6 +110,20 @@ async function api(path, options) {
     throw Object.assign(Error(t(data?.error || "No se pudo completar la petición.")), {status: response.status});
   }
   return data;
+}
+
+function avatarUrl(identity, repo = state.repoId) {
+  return demo ? demo.avatar(identity, repo) :
+    "/api/avatars/" + encodeURIComponent(identity) + "?" + new URLSearchParams({repo});
+}
+
+function githubLink(label, path, cls) {
+  if (demo) return el("span", label, cls);
+  const link = el("a", label, cls);
+  link.href = "https://github.com/" + path;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
 }
 
 function repositoryUrl(path, query = {}) {
@@ -122,7 +138,7 @@ async function openRepository(id) {
   ++state.dataRequest;
   clearTimeout(syncTimer);
   state.repoId = id;
-  state.language = (id && localStorage.getItem(repositoryLanguageKey(id))) || "all";
+  state.language = (id && preferences.getItem(repositoryLanguageKey(id))) || "all";
   $("repo-select").value = id;
   state.data = state.authors = state.selected = state.calendarMonth = null;
   state.rankingVersion = state.rankingLanguage = null;
@@ -146,11 +162,11 @@ async function openRepository(id) {
   $("refresh").disabled = true;
   $("refresh-all").disabled = !id || allSyncRequested;
   if (!id) {
-    localStorage.removeItem("repoglint-repository");
+    preferences.removeItem("repoglint-repository");
     return;
   }
   $("repository-loading").textContent = t("Cargando repositorio…");
-  localStorage.setItem("repoglint-repository", id);
+  preferences.setItem("repoglint-repository", id);
   await loadData();
   if (state.repoId === id) await loadStatus();
 }
@@ -182,7 +198,7 @@ async function loadData(branch) {
     if (requestId !== state.dataRequest) return;
     state.data = data;
     state.language = data.language;
-    if (language !== data.language) localStorage.setItem(repositoryLanguageKey(repoId), data.language);
+    if (language !== data.language) preferences.setItem(repositoryLanguageKey(repoId), data.language);
     const available = Object.entries(data.languages).map(([key, label]) => [key, t(label)]);
     available.sort(([a, first], [b, second]) => {
       if (a === "all" || b === "all") return a === "all" ? -1 : 1;
@@ -849,10 +865,7 @@ function renderHistory() {
   void loadTable("history", 6, url + "&" + hashes, undefined, ({commits}) => {
     const authors = new Map(page.map(row => [row.hash, row.author]));
     table("history", commits.map(row => {
-      const link = el("a", row.subject || row.hash.slice(0, 8));
-      link.href = "https://github.com/" + state.data.repo + "/commit/" + row.hash;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
+      const link = githubLink(row.subject || row.hash.slice(0, 8), state.data.repo + "/commit/" + row.hash);
       const commit = el("div");
       commit.append(link, el("small", row.hash.slice(0, 8) + (row.merge ? " · merge" : "")));
       return tableRow([asDateTime(row.date), authors.get(row.hash), commit, commitFileTags(row.files),
@@ -919,16 +932,10 @@ function rankEntry(person, previous, total, profiles) {
     image.alt = "";
     image.loading = "lazy";
     image.onerror = () => image.remove();
-    image.src = repositoryUrl("/api/avatars/" + encodeURIComponent(person.identity));
+    image.src = avatarUrl(person.identity);
     avatar.append(image);
     const handle = profiles[person.identity];
-    if (handle) {
-      const link = el("a", "@" + handle);
-      link.href = "https://github.com/" + encodeURIComponent(handle);
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      names.append(link);
-    }
+    if (handle) names.append(githubLink("@" + handle, encodeURIComponent(handle)));
   }
   profile.append(avatar, names);
 
@@ -1137,21 +1144,21 @@ setTheme();
 for (const id of ["daily-metric", "team-metric"]) {
   const select = $(id);
   const key = "repoglint-" + id;
-  select.value = localStorage.getItem(key) === "commits" ? "commits" : "lines";
+  select.value = preferences.getItem(key) === "commits" ? "commits" : "lines";
   select.onchange = () => {
-    localStorage.setItem(key, select.value);
+    preferences.setItem(key, select.value);
     render();
   };
 }
 $("theme").onclick = () => {
-  localStorage.setItem("repoglint-theme", document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+  preferences.setItem("repoglint-theme", document.documentElement.dataset.theme === "dark" ? "light" : "dark");
   setTheme();
   render();
 };
 $("language").onchange = () => {
   if (!state.repoId) return;
   state.language = $("language").value;
-  localStorage.setItem(repositoryLanguageKey(state.repoId), state.language);
+  preferences.setItem(repositoryLanguageKey(state.repoId), state.language);
   state.rankingVersion = null;
   state.rankingLanguage = null;
   state.page = 0;

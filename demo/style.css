@@ -1,0 +1,45 @@
+.demo-badge {
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--hero-a);
+  color: var(--accent);
+  font-size: .64rem;
+  font-weight: 780;
+  letter-spacing: .06em;
+}
+.demo-notice {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 4;
+  border-bottom: 1px solid var(--hero-line);
+  background: var(--paper);
+}
+.demo-notice-inner {
+  width: min(100% - 64px, 1240px);
+  margin-inline: auto;
+  padding-block: 9px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+}
+.demo-notice-inner p { margin: 0; color: var(--muted); font-size: .88rem }
+.demo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px }
+.demo-actions :is(a, button) { font-size: .83rem; padding: 6px 10px }
+.demo-download {
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--button-text);
+  font-weight: 670;
+  text-decoration: none;
+}
+.demo-download:hover { filter: brightness(1.09) }
+[data-demo] .rank-names > span { font-size: .75rem; font-weight: 650; color: var(--muted) }
+[data-demo] .tree-entry span.tree-file:hover { background: transparent }
+@media (max-width: 830px) {
+  .demo-notice-inner { width: min(100% - 36px, 1240px) }
+}
+@media (max-width: 560px) {
+  .demo-notice-inner { width: calc(100% - 22px) }
+}

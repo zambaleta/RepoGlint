@@ -146,11 +146,11 @@ function renderManagement() {
       $("repo-form-title").textContent = t("Editar repositorio");
       $("repo-save").textContent = t("Guardar cambios");
       $("repo-cancel").hidden = false;
-      form.elements.token_id.focus();
+      (demo ? form.elements.folder : form.elements.token_id).focus();
     }, t("Editar ") + repo.slug);
     const author = actionButton(t("Autoría"), () => showManagementTab("authors", repo), t("Autoría de ") + repo.slug);
     const remove = actionButton(t("Quitar"), event => {
-      if (!confirm(t("¿Quitar ") + repo.slug + t(" y sus datos locales de RepoGlint? El repositorio de GitHub se conserva."))) return;
+      if (!confirm(t("¿Quitar ") + repo.slug + t(demo ? " de esta demostración?" : " y sus datos locales de RepoGlint? El repositorio de GitHub se conserva."))) return;
       void changeManagement(event.currentTarget, async () => {
         await manageRequest("/api/repositories/" + repo.id, "DELETE");
         if (management.editRepo === repo.id) resetRepoForm();
@@ -159,7 +159,7 @@ function renderManagement() {
       });
     }, t("Quitar ") + repo.slug);
     remove.classList.add("danger-text");
-    return listEntry(repo.slug, label || t("Público · sin token"), [open, edit, author, remove]);
+    return listEntry(repo.slug, label || t(demo ? "Repositorio ficticio" : "Público · sin token"), [open, edit, author, remove]);
   });
   renderAuthorshipRepositories();
   tokenList.replaceChildren(...tokens.map(token => {
@@ -210,7 +210,7 @@ async function refreshRepositories(preferred) {
   }
   selector.replaceChildren(...(options.length ? options : [new Option(t("Sin repositorios"), "")]));
   selector.disabled = !repos.length;
-  const next = [preferred, state.repoId, localStorage.getItem("repoglint-repository")]
+  const next = [preferred, state.repoId, preferences.getItem("repoglint-repository")]
     .find(id => repos.some(repo => repo.id === id)) || repos[0]?.id || "";
   selector.value = next;
   renderManagement();

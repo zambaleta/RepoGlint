@@ -9,7 +9,7 @@ function profilePicture(name, identity, repo = state.repoId) {
     image.alt = "";
     image.loading = "lazy";
     image.onerror = () => image.remove();
-    image.src = "/api/avatars/" + encodeURIComponent(identity) + "?" + new URLSearchParams({repo});
+    image.src = avatarUrl(identity, repo);
     badge.append(image);
   }
   return badge;
@@ -26,7 +26,7 @@ function renderRepositoryOverview(result) {
   const info = result.overview;
   if (!info) return;
   $("repo-facts").replaceChildren(...[
-    [t("Creado en GitHub"), overviewDate(info.created)],
+    [t(demo ? "Creado en la demo" : "Creado en GitHub"), overviewDate(info.created)],
     [t("Primer commit"), overviewDate(info.first)],
     [t("Último commit"), overviewDate(info.last)],
     [t("Commits · ramas"), fmt(info.commits) + " · " + fmt(info.branches)],
@@ -35,7 +35,7 @@ function renderRepositoryOverview(result) {
     fact.append(el("dt", label), el("dd", value));
     return fact;
   }));
-  $("open-repo-link").href = "https://github.com/" + state.data.repo;
+  if (!demo) $("open-repo-link").href = "https://github.com/" + state.data.repo;
   $("repo-team-language").textContent = t(state.data.languages[result.language]);
   const cards = standings(result.members).map(person => {
     const card = el("li", undefined, "repo-person");
@@ -107,11 +107,8 @@ function treeEntry(entry, ref, searching = false) {
     };
     item.append(button, children);
   } else {
-    const link = el("a", undefined, "tree-file");
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.href = "https://github.com/" + state.data.repo + "/blob/" + ref + "/" +
-      (entry.encoded_path || entry.path.split("/").map(encodeURIComponent).join("/"));
+    const path = entry.encoded_path || entry.path.split("/").map(encodeURIComponent).join("/");
+    const link = githubLink(undefined, state.data.repo + "/blob/" + ref + "/" + path, "tree-file");
     const description = el("span", undefined, "tree-file-label");
     const filename = fileNameWithTag(entry.name);
     description.append(...filename.childNodes);
