@@ -1,0 +1,4 @@
+services:
+  repoglint:
+    build: !reset null
+    image: "ghcr.io/zambaleta/repoglint:${REPOGLINT_IMAGE_TAG:?Set REPOGLINT_IMAGE_TAG to a published tag}"
