@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="70" height="70" viewBox="0 0 70 70">
+  <defs>
+    <linearGradient id="background" x2="0.76" y2="1">
+      <stop stop-color="#9259fb"/>
+      <stop offset="1" stop-color="#5936c9"/>
+    </linearGradient>
+  </defs>
+  <rect width="70" height="70" rx="22" fill="url(#background)"/>
+  <text x="35" y="35" text-anchor="middle" dominant-baseline="central"
+        fill="#fff" font-family="system-ui, sans-serif" font-size="60" font-weight="790">⌁</text>
+</svg>

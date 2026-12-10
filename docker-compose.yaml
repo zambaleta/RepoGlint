@@ -1,0 +1,33 @@
+name: repoglint
+services:
+  repoglint:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: "${REPOGLINT_UID:-1000}:${REPOGLINT_GID:-1000}"
+    restart: unless-stopped
+    ports:
+      - "${REPOGLINT_BIND_ADDRESS:-127.0.0.1}:${REPOGLINT_PORT:-8088}:8000"
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./private
+        target: /run/repoglint
+        read_only: true
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: local
+      options:
+        max-size: "2m"
+        max-file: "2"

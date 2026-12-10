@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>RepoGlint · Actividad del repositorio</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/i18n.js"></script>
+  <script defer src="/static/dashboard.js"></script>
+  <script defer src="/static/repo_details.js"></script>
+  <script defer src="/static/authorship.js"></script>
+  <script defer src="/static/repositories.js"></script>
+</head>
+<body>
+  <header class="topbar"><div class="topbar-inner">
+    <a class="brand" href="/" aria-label="Inicio de RepoGlint"><img class="mark" src="/static/logo.svg" alt="" width="35" height="35"> RepoGlint</a>
+    <nav class="repository-menu" aria-label="Repositorios">
+      <label class="visually-hidden" for="repo-select">Repositorio</label>
+      <select id="repo-select" disabled><option>Sin repositorios</option></select>
+      <button id="manage-open" class="secondary" type="button">Gestionar</button>
+    </nav>
+    <div class="top-actions">
+      <span class="sync-state" id="sync-state" role="status" hidden></span>
+      <button id="ui-language" class="secondary" type="button" aria-label="Cambiar a inglés" title="Cambiar a inglés"><span lang="en">English</span></button>
+      <button id="theme" class="secondary" type="button" aria-label="Activar tema oscuro" title="Activar tema oscuro">🌙</button>
+      <div class="sync-actions">
+        <button id="refresh" type="button" disabled>Sincronizar</button>
+        <button id="refresh-all" class="secondary" type="button" disabled>Sincronizar todos</button>
+      </div>
+    </div>
+  </div></header>
+  <main>
+    <p id="sync-all-result" class="message empty" role="status" hidden></p>
+    <p id="repository-loading" class="message empty" role="status">Cargando repositorios…</p>
+    <section class="intro empty-repositories" id="empty-repositories" hidden>
+      <div>
+        <h1>Tus repositorios</h1>
+        <p>Añade un repositorio de GitHub para consultar su actividad.</p>
+        <button id="empty-add" type="button">Añadir repositorio</button>
+      </div>
+    </section>
+    <div id="active-dashboard" hidden>
+    <header class="intro">
+      <div><p class="repository" id="repo">Repositorio</p><h1>Actividad del repositorio</h1></div>
+      <p class="zone" id="timezone"></p>
+    </header>
+    <p id="error" class="message" role="alert" hidden></p>
+    <section class="filters" aria-label="Filtros">
+      <label>Lenguaje<select id="language"><option value="all">Todos los archivos</option></select></label>
+      <label>Rama<select id="branch" disabled></select></label>
+      <div class="author-control"><span id="author-label">Autores</span>
+        <details id="author-picker"><summary id="author-summary" aria-labelledby="author-label author-summary-text"><span id="author-summary-text">Todos</span></summary>
+          <div class="author-menu"><button type="button" class="secondary" id="all-authors">Seleccionar todos</button><div id="authors"></div></div>
+        </details>
+      </div>
+      <label>Periodo<select id="period">
+        <option value="7">Últimos 7 días</option><option value="30">Últimos 30 días</option>
+        <option value="90">Últimos 90 días</option><option value="all" selected>Todo el historial</option><option value="custom">Rango personalizado</option>
+      </select></label>
+      <label class="custom" hidden>Desde<input id="from" type="date"></label>
+      <label class="custom" hidden>Hasta<input id="to" type="date"></label>
+      <p id="range" class="range"></p>
+    </section>
+    <p class="message empty" id="empty" hidden></p>
+    <div class="panels">
+      <section class="panel wide overview">
+        <div class="section-head">
+          <div>
+            <h2 id="daily-title">Code churn por día</h2>
+            <p id="daily-total"></p>
+          </div>
+          <label class="chart-metric">Mostrar
+            <select id="daily-metric">
+              <option value="lines">Code churn</option>
+              <option value="commits">Commits</option>
+            </select>
+          </label>
+        </div>
+        <div class="plot">
+          <canvas id="daily-activity" role="img"></canvas>
+          <output id="daily-activity-detail"></output>
+          <p id="daily-formula">Code churn = líneas añadidas + líneas borradas.</p>
+        </div>
+      </section>
+    </div>
+    <div class="metrics" id="metrics"></div>
+    <div class="panels statistics">
+      <section class="panel wide">
+        <div class="section-head"><div><h2>Desglose del churn por día</h2><p>Líneas añadidas y borradas en los commits del periodo.</p></div><div class="legend"><span class="added">Añadidas</span><span class="deleted">Borradas</span></div></div>
+        <div class="plot"><canvas id="daily" role="img"></canvas><output id="daily-detail"></output></div>
+      </section>
+      <section class="panel wide calendar-panel">
+        <div class="section-head">
+          <div><h2>Calendario de contribuciones</h2><p>Elige un día o pulsa «Ver semana» para actualizar los dos gráficos de abajo.</p></div>
+          <div class="calendar-controls"><button type="button" class="secondary" id="older" aria-label="Mes anterior">←</button><span id="calendar-range"></span><button type="button" class="secondary" id="newer" aria-label="Mes siguiente">→</button></div>
+        </div>
+        <div class="calendar" id="calendar"></div>
+        <div class="cal-legend"><span>Menos</span><i data-level="0"></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i><span>Más commits</span></div>
+        <div class="detail-controls">
+          <label>Detalle horario
+            <select id="detail-scope"><option value="period">Todo el periodo</option><option value="week">Una semana</option><option value="day">Un día</option></select>
+          </label>
+          <label id="detail-date-label">Fecha de referencia<input id="detail-date" type="date"></label>
+          <p id="detail-range" role="status"></p>
+          <button type="button" id="clear-day" class="secondary" hidden>Ver todo el periodo</button>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="section-head"><div><h2>Desglose del churn por hora</h2><p id="hour-subtitle"></p></div><div class="legend"><span class="added">Añadidas</span><span class="deleted">Borradas</span></div></div>
+        <div class="plot compact"><canvas id="hourly" role="img"></canvas><output id="hourly-detail"></output></div>
+      </section>
+      <section class="panel">
+        <div class="section-head"><div><h2>Mapa de actividad por hora</h2><p id="heat-subtitle"></p></div></div>
+        <div class="heat-scroll"><div class="heat" id="heat" role="group"></div></div>
+      </section>
+      <section class="panel wide">
+        <div class="section-head">
+          <div><h2>Evolución del equipo</h2><p id="team-subtitle"></p></div>
+          <label class="chart-metric">Mostrar
+            <select id="team-metric"><option value="lines">Code churn</option><option value="commits">Commits</option></select>
+          </label>
+        </div>
+        <div id="team-legend" class="team-legend"></div>
+        <div class="plot"><canvas id="timeline" role="img"></canvas><output id="timeline-detail"></output></div>
+      </section>
+      <section class="panel wide ranking-panel">
+        <div class="section-head"><div><h2>Ranking por integrante</h2><p id="rank-scope">Historial completo de todas las ramas.</p></div><strong id="rank-total"></strong></div>
+        <div id="people">
+          <ol id="ranking-podium" class="ranking-podium" aria-label="Primeros puestos"></ol>
+          <ol id="ranking-list" class="ranking-list" start="4" aria-label="Resto de integrantes" hidden></ol>
+          <p id="ranking-empty" class="ranking-period">Cargando ranking…</p>
+        </div>
+        <p id="ranking-period" class="ranking-period"></p>
+      </section>
+      <section class="panel balance-panel">
+        <div class="section-head"><div><h2>Saldo acumulado</h2><p>Saldo neto desde el inicio del periodo.</p></div><strong id="balance-total"></strong></div>
+        <div class="plot"><canvas id="balance" role="img"></canvas><output id="balance-detail"></output></div>
+      </section>
+      <section class="panel">
+        <div class="section-head"><div><h2>Archivos más modificados</h2><p>Primeros 10 archivos por el criterio seleccionado.</p></div><label class="visually-hidden" for="file-sort">Orden de archivos</label><select id="file-sort"><option value="churn">Code churn</option><option value="commits">Commits</option></select></div>
+        <div class="table-wrap"><table><thead><tr><th>Archivo</th><th>Añadidas</th><th>Borradas</th><th>Commits</th></tr></thead><tbody id="files"></tbody></table></div>
+      </section>
+    </div>
+    <section class="panel repo-overview" aria-labelledby="repo-overview-title">
+      <div class="section-head"><div><h2 id="repo-overview-title">Información del repositorio</h2><p>Fechas de todo el historial y un resumen del equipo.</p></div><a id="open-repo-link" target="_blank" rel="noopener noreferrer">Abrir en GitHub ↗</a></div>
+      <dl id="repo-facts" class="repo-facts"></dl>
+      <h3 class="repo-team-heading">Integrantes <small id="repo-team-language"></small></h3>
+      <ul id="repo-people" class="repo-people"></ul>
+    </section>
+    <section id="repo-tree" class="panel repo-tree" aria-labelledby="repo-tree-title">
+      <div class="section-head tree-heading">
+        <div class="tree-heading-info">
+          <h2 id="repo-tree-title">Archivos del proyecto</h2>
+          <p id="repo-tree-branch" class="tree-branch"></p>
+        </div>
+        <div class="tree-toolbar">
+          <label class="tree-search">
+            <span class="visually-hidden">Buscar archivos</span>
+            <input id="tree-search" type="search" placeholder="Buscar por nombre o ruta" maxlength="100">
+          </label>
+          <button id="tree-expand" class="secondary" type="button" aria-haspopup="dialog">
+            <span id="tree-expand-icon" aria-hidden="true">⛶</span>
+            <span id="tree-expand-label">Ampliar</span>
+          </button>
+        </div>
+      </div>
+      <div class="tree-viewport">
+        <ul id="tree-entries" class="tree-entries" aria-label="Árbol de archivos"></ul>
+        <ul id="tree-results" class="tree-entries" aria-label="Resultados de búsqueda" hidden></ul>
+      </div>
+      <p class="tree-message" id="tree-message" role="status"></p>
+      <div class="pagination tree-pagination" id="tree-pagination" hidden><button id="tree-prev" class="secondary" type="button">Anterior</button><span id="tree-page"></span><button id="tree-next" class="secondary" type="button">Siguiente</button></div>
+    </section>
+    <section class="panel history-panel">
+      <div class="section-head"><h2>Historial de commits</h2></div>
+      <div class="table-wrap"><table><thead><tr><th>Fecha</th><th>Autor</th><th>Commit</th><th>Tipos de archivo</th><th>Añadidas</th><th>Eliminadas</th></tr></thead><tbody id="history"></tbody></table></div>
+      <div class="pagination"><button id="prev" class="secondary">Anterior</button><span id="page"></span><button id="next" class="secondary">Siguiente</button></div>
+    </section>
+    <footer>Fecha del autor del commit en <span id="footer-zone">Europe/Madrid</span>. Las métricas describen actividad de Git. El tiempo trabajado no se registra. <span lang="en">Built with AI.</span></footer>
+    </div>
+  </main>
+  <dialog id="tree-dialog" aria-labelledby="repo-tree-title"></dialog>
+  <dialog id="manage-dialog" class="manage-dialog" aria-labelledby="manage-title">
+    <header class="manage-heading">
+      <h2 id="manage-title">Gestionar RepoGlint</h2>
+      <div class="manage-header-actions">
+        <a id="export-zip" class="manage-download" href="/api/export" download>Exportar ZIP limpio</a>
+        <button id="manage-close" class="secondary" type="button">Cerrar</button>
+      </div>
+    </header>
+    <div class="manage-tabs" aria-label="Secciones de gestión">
+      <button id="tab-repositories" class="secondary" type="button" aria-controls="manage-repositories" aria-pressed="true">Repositorios</button>
+      <button id="tab-tokens" class="secondary" type="button" aria-controls="manage-tokens" aria-pressed="false">Tokens de GitHub</button>
+      <button id="tab-authors" class="secondary" type="button" aria-controls="manage-authors" aria-pressed="false">Autorías</button>
+    </div>
+    <p id="manage-message" class="message empty" role="status" hidden></p>
+    <section id="manage-repositories" aria-labelledby="repo-form-title">
+      <form class="manage-form" id="repo-form">
+        <h3 id="repo-form-title">Añadir repositorio</h3>
+        <label>Repositorio en GitHub<input name="slug" placeholder="propietario/repositorio" autocomplete="off" spellcheck="false" maxlength="140" required></label>
+        <label>Carpeta<select name="folder"><option value="">Sin carpeta</option></select></label>
+        <label>Token de acceso<select name="token_id"><option value="">Público · sin token</option></select></label>
+        <div class="form-actions"><button type="submit" id="repo-save">Añadir repositorio</button><button type="button" id="repo-cancel" class="secondary" hidden>Cancelar edición</button></div>
+      </form>
+      <div class="folder-toolbar">
+        <button type="button" class="secondary" id="folder-new" aria-controls="folder-form" aria-expanded="false">Añadir carpeta</button>
+      </div>
+      <form class="manage-form" id="folder-form" hidden>
+        <label>Nombre de la carpeta<input name="name" maxlength="60" required></label>
+        <div class="form-actions"><button type="submit" id="folder-save">Crear carpeta</button><button type="button" id="folder-cancel" class="secondary">Cancelar</button></div>
+      </form>
+      <div id="managed-repos" class="managed-folders" aria-label="Repositorios guardados"></div>
+    </section>
+    <section id="manage-tokens" aria-labelledby="token-form-title" hidden>
+      <form class="manage-form" id="token-form">
+        <h3 id="token-form-title">Guardar token</h3>
+        <label>Nombre<input name="label" placeholder="Personal, equipo…" maxlength="80" required></label>
+        <label>Token de GitHub<input name="token" type="password" maxlength="512" autocomplete="new-password" spellcheck="false" required></label>
+        <p id="token-help">Usa un PAT con acceso de solo lectura al contenido. Puedes asignarlo a varios repositorios.</p>
+        <div class="form-actions"><button type="submit" id="token-save">Guardar token</button><button type="button" id="token-cancel" class="secondary" hidden>Cancelar edición</button></div>
+      </form>
+      <ul id="managed-tokens" class="managed-list" aria-label="Tokens guardados"></ul>
+    </section>
+    <section id="manage-authors" aria-labelledby="tab-authors" hidden>
+      <div id="authorship-repositories" class="managed-folders" aria-label="Repositorios para configurar autorías"></div>
+      <div class="authorship-heading"><h3 id="authorship-repo"></h3><button type="button" class="secondary" id="authorship-new">Nueva agrupación</button></div>
+      <p id="authorship-status" class="message empty" role="status" hidden></p>
+      <ul id="authorship-groups" class="managed-list" aria-label="Agrupaciones guardadas"></ul>
+      <form class="manage-form author-form" id="authorship-form" hidden>
+        <h3 id="authorship-form-title">Unir identidades</h3>
+        <fieldset class="author-candidates">
+          <legend>Identidades de Git</legend>
+          <div id="author-candidates"></div>
+        </fieldset>
+        <label>Nombre que se mostrará<input id="authorship-name" list="authorship-names" maxlength="80" required><datalist id="authorship-names"></datalist></label>
+        <label>Foto de perfil<select id="authorship-avatar"><option value="">Mostrar iniciales</option></select></label>
+        <article class="authorship-preview">
+          <span class="rank-avatar" id="authorship-preview-avatar" aria-hidden="true"></span>
+          <div><small>Previsualización</small><strong id="authorship-preview-name"></strong><small id="authorship-preview-count"></small></div>
+        </article>
+        <div class="form-actions"><button type="submit" id="authorship-save">Guardar agrupación</button><button type="button" id="authorship-cancel" class="secondary">Cancelar</button></div>
+      </form>
+    </section>
+  </dialog>
+  <div id="chart-tooltip" class="chart-tooltip" aria-hidden="true" hidden></div>
+</body>
+</html>

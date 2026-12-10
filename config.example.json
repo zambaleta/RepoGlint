@@ -1,0 +1,16 @@
+{
+  "username": "repoglint",
+  "timezone": "UTC",
+  "sync_interval_seconds": 300,
+  "exclude": [
+    "**/node_modules/**",
+    "**/vendor/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/target/**",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "poetry.lock"
+  ]
+}
