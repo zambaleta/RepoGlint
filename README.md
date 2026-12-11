@@ -8,6 +8,8 @@
 
 RepoGlint is a self-hosted dashboard for exploring activity across public and private GitHub repositories. It synchronizes branches into local Git mirrors and indexes their history in SQLite.
 
+**[Try the live demo](https://zambaleta.github.io/RepoGlint/)** with fictional data. No installation or GitHub token required.
+
 ## Features
 
 - Manage multiple repositories, organize them into folders, and assign saved GitHub tokens to private repositories.
