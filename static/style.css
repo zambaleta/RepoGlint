@@ -144,6 +144,24 @@ h2 { margin: 0; font-size: 1.12rem; letter-spacing: -.026em; line-height: 1.24 }
 #authors input { accent-color: var(--accent) }
 .message { background: var(--paper); border: 1px solid var(--del); color: var(--del); padding: 11px 14px; border-radius: 12px }
 .message.empty { color: var(--muted); border-color: var(--line) }
+.auth-shell { width: min(100% - 32px, 480px) }
+.auth-shell .intro { min-height: 120px }
+.auth-shell h1 { font-size: clamp(1.9rem, 8vw, 2.85rem) }
+.auth-panel { padding: clamp(16px, 5vw, 28px); overflow-wrap: anywhere }
+.auth-panel > p:first-child { margin-top: 0 }
+.auth-form { display: grid; gap: 8px }
+.auth-form label { font-weight: 650 }
+.auth-form input { min-width: 0 }
+.auth-password { display: flex; gap: 8px }
+.auth-password input { width: 100%; flex: 1 }
+.auth-password button { flex-shrink: 0 }
+.auth-remember { display: flex; gap: 8px; align-items: center; margin-block: 4px }
+.auth-remember input { accent-color: var(--accent) }
+.auth-hint { color: var(--muted); margin: 0 }
+.auth-form > button { margin-top: 8px }
+.auth-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 16px }
+.auth-actions:empty { display: none }
+.security-link { font-weight: 650; white-space: nowrap }
 .metrics, .panels { display: grid; gap: 16px }
 .metrics { grid-template-columns: repeat(auto-fit, minmax(139px, 1fr)); margin: 16px 0 }
 .panels { grid-template-columns: repeat(2, minmax(0, 1fr)) }
@@ -395,8 +413,8 @@ footer { margin-top: 20px }
 }
 
 .repository-menu { display: flex; align-items: center; gap: 7px; margin-right: auto; min-width: 0 }
-.repository-menu select { max-width: min(320px, 42vw); border-color: var(--rail); color: var(--accent); background: var(--wash); font-weight: 720; text-overflow: ellipsis }
-.repository-menu button { font-size: .82rem }
+.repository-menu select { min-width: 0; max-width: min(320px, 42vw); border-color: var(--rail); color: var(--accent); background: var(--wash); font-weight: 720; text-overflow: ellipsis }
+.repository-menu button { flex-shrink: 0; font-size: .82rem }
 .empty-repositories { min-height: 220px; align-items: center }
 .empty-repositories p { margin: 10px 0 16px; color: var(--muted) }
 .metric small { display: block; color: var(--muted); font-size: .72rem; overflow-wrap: anywhere }

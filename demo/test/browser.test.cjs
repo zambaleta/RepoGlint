@@ -3,14 +3,14 @@
 const assert = require("node:assert/strict");
 const {spawn, execFileSync} = require("node:child_process");
 const {once} = require("node:events");
-const {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} = require("node:fs");
+const {mkdtempSync, readFileSync, rmSync, writeFileSync} = require("node:fs");
 const http = require("node:http");
+const {tmpdir} = require("node:os");
 const path = require("node:path");
 const {before, after, test} = require("node:test");
 const {chromium, devices} = require("playwright-core");
 
 const root = path.resolve(__dirname, "../..");
-const cache = path.join(root, ".cache", "repoglint-pages");
 const python = process.env.PYTHON || "python3";
 const firstRepo = "demo-workshop/atlas-planner";
 const extraRepo = "demo-workshop/orbit-logbook";
@@ -18,8 +18,7 @@ const types = {".html": "text/html", ".js": "text/javascript", ".css": "text/css
 let work, site, browser, server, pagesUrl, flask, flaskUrl;
 
 before(async () => {
-  mkdirSync(cache, {recursive: true});
-  work = mkdtempSync(path.join(cache, "browser-test-"));
+  work = mkdtempSync(path.join(tmpdir(), "repoglint-browser-test-"));
   site = process.env.DEMO_SITE ? path.resolve(process.env.DEMO_SITE) : path.join(work, "site");
   if (!process.env.DEMO_SITE) execFileSync(python, ["-B", "demo/build.py", site], {cwd: root});
   server = http.createServer((request, response) => {
@@ -35,7 +34,7 @@ before(async () => {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   pagesUrl = "http://127.0.0.1:" + server.address().port + "/RepoGlint/";
-  browser = await chromium.launch({env: {...process.env, TMPDIR: work,
+  browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE, env: {...process.env, TMPDIR: work,
     XDG_CACHE_HOME: work, XDG_CONFIG_HOME: work, XDG_DATA_HOME: work}});
 });
 
@@ -181,6 +180,7 @@ test("mobile English and dark theme, simulation persists and can be reset", asyn
     assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
     await page.locator("#manage-open").click();
     assert.equal(await page.locator("#tab-tokens").isVisible(), false);
+    assert.equal(await page.locator("#security-link").isVisible(), false);
     assert.equal(await page.locator("input[type=password]").count(), 0);
     assert.equal(await page.locator("#export-zip").count(), 0);
     await page.locator("#folder-new").click();
@@ -279,17 +279,38 @@ test("Flask retains authentication, full management and clean ZIP", async () => 
     flaskUrl = "http://127.0.0.1:" + port;
     const unauthorized = await fetch(flaskUrl + "/api/export");
     assert.equal(unauthorized.status, 401);
-    const context = await browser.newContext({httpCredentials: {
-      username: "repoglint", password: "synthetic-browser-test-password",
-    }});
+    const context = await browser.newContext({viewport: {width: 320, height: 740}, colorScheme: "dark"});
     context.setDefaultTimeout(7000);
     try {
       const page = await context.newPage();
       await page.goto(flaskUrl + "/");
+      await page.waitForURL("**/login");
+      assert.equal(await page.locator("#auth-title").textContent(), "Iniciar sesión");
+      assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await page.locator("#ui-language").click();
+      await contains(page, "#auth-title", "Sign in");
+      const field = page.locator("#password");
+      assert.equal(await page.locator("#username").getAttribute("autocomplete"), "username");
+      assert.equal(await field.getAttribute("autocomplete"), "current-password");
+      await field.fill("synthetic-browser-test-password");
+      await page.getByRole("button", {name: "Show", exact: true}).click();
+      assert.equal(await field.getAttribute("type"), "text");
+      await page.getByRole("button", {name: "Hide", exact: true}).click();
+      assert.equal(await field.getAttribute("type"), "password");
+      await page.getByLabel("Remember me").check();
+      await page.getByRole("button", {name: "Sign in"}).click();
       await page.locator("#empty-repositories").waitFor();
+      const session = (await context.cookies()).find(cookie => cookie.name === "local-repoglint-session");
+      assert.ok(session?.httpOnly && !session.secure && session.expires > Date.now() / 1000 + 29 * 86400);
       assert.equal(await page.locator(".demo-notice, .demo-badge").count(), 0);
       assert.doesNotMatch(await page.title(), /DEMO/);
       await page.locator("#manage-open").click();
+      await page.locator("#folder-new").click();
+      await page.locator("#folder-form input").fill("Authentication test folder");
+      await page.locator("#folder-save").click();
+      await page.waitForFunction(() => [...document.querySelector("#repo-form select[name=folder]").options]
+        .some(option => option.value === "Authentication test folder"));
       await page.locator("#tab-tokens").click();
       await page.locator("input[type=password]").waitFor();
       const zip = await page.request.get(flaskUrl + "/api/export");
@@ -306,6 +327,12 @@ test("Flask retains authentication, full management and clean ZIP", async () => 
         "    html=archive.read('repoglint/static/index.html')",
         "    assert b'/static/dashboard.js' in html and b'./demo/' not in html",
       ].join("\n"), output], {cwd: root});
+      await page.keyboard.press("Escape");
+      await page.getByRole("link", {name: "Security"}).click();
+      assert.equal(await page.locator("#new_password").getAttribute("autocomplete"), "new-password");
+      await page.getByRole("button", {name: "Sign out", exact: true}).click();
+      await page.waitForURL("**/login");
+      assert.equal((await page.request.get(flaskUrl + "/api/export")).status(), 401);
     } finally { await context.close(); }
   } catch (error) {
     error.message += "\n" + errorLog;

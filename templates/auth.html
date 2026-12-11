@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  {% set titles = {"login": "Iniciar sesión", "setup": "Configurar RepoGlint",
+                   "recover": "Recuperar acceso", "security": "Seguridad"} %}
+  <title>RepoGlint</title>
+  <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script defer src="/static/i18n.js"></script>
+  <script defer src="/static/auth.js"></script>
+</head>
+<body>
+  <header class="topbar"><div class="topbar-inner">
+    <a class="brand" href="/" aria-label="Inicio de RepoGlint"><img class="mark" src="/static/logo.svg" alt="" width="35" height="35"> RepoGlint</a>
+    <div class="top-actions">
+      <button id="ui-language" class="secondary" type="button" aria-label="Cambiar a inglés"><span lang="en">English</span></button>
+      <button id="theme" class="secondary" type="button" aria-label="Activar tema oscuro">🌙</button>
+    </div>
+  </div></header>
+  {% macro password_field(field, label, completion) %}
+  <label for="{{ field }}">{{ label }}</label>
+  <div class="auth-password">
+    <input id="{{ field }}" name="{{ field }}" type="password" autocomplete="{{ completion }}" required>
+    <button class="secondary" type="button" data-password-toggle="{{ field }}"
+            aria-controls="{{ field }}" aria-pressed="false" hidden>Mostrar</button>
+  </div>
+  {% endmacro %}
+  <main class="auth-shell">
+    <header class="intro"><h1 id="auth-title">{{ titles[page] }}</h1></header>
+    <section class="panel auth-panel" aria-labelledby="auth-title">
+      {% if error %}<p class="message" role="alert">{{ error }}</p>{% endif %}
+      {% if page == "setup" %}
+      <p>Abre el archivo <code>data/auth-codes/setup-code</code> en el equipo que ejecuta RepoGlint.</p>
+      {% elif page == "recover" %}
+      <p>Crea el archivo vacío <code>data/auth-recovery-request</code> y reinicia el proyecto. El nuevo código estará en <code>data/auth-codes/recovery-code</code>.</p>
+      {% elif legacy_present %}
+      <p class="message empty">La contraseña se ha migrado. Retira el archivo antiguo <code>private/dashboard-password</code> del equipo que ejecuta RepoGlint.</p>
+      {% endif %}
+      <form class="auth-form" method="post">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="username">Usuario</label>
+        <input id="username" name="username" type="text" autocomplete="username" spellcheck="false"
+               value="{{ username }}"{% if page != "login" %} readonly{% endif %} required>
+        {% if page == "login" %}
+        {{ password_field("password", "Contraseña", "current-password") }}
+        <label class="auth-remember"><input name="remember" type="checkbox" value="1"> Recordarme</label>
+        {% elif page == "setup" or page == "recover" %}
+        <label for="code">Código de un solo uso</label>
+        <input id="code" name="code" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" required>
+        {% else %}
+        {{ password_field("password", "Contraseña actual", "current-password") }}
+        {% endif %}
+        {% if page != "login" %}
+        {{ password_field("new_password", "Nueva contraseña", "new-password") }}
+        {{ password_field("confirm", "Confirmar contraseña", "new-password") }}
+        <p class="auth-hint">Usa al menos 12 caracteres.</p>
+        {% endif %}
+        <button type="submit">{{ "Cambiar contraseña" if page == "security" else titles[page] }}</button>
+      </form>
+      <div class="auth-actions">
+        {% if page == "login" %}
+        <a href="/recover">¿Has olvidado la contraseña?</a>
+        {% elif page == "security" %}
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="secondary" type="submit">Cerrar sesión</button>
+        </form>
+        <form method="post" action="/security/revoke">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="secondary" type="submit">Revocar todas las sesiones</button>
+        </form>
+        <a href="/">Volver al panel</a>
+        {% elif page == "recover" %}
+        <a href="/login">Volver a iniciar sesión</a>
+        {% endif %}
+      </div>
+    </section>
+  </main>
+</body>
+</html>

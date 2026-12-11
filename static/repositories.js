@@ -168,10 +168,11 @@ function renderManagement() {
       management.editToken = token.id;
       form.elements.label.value = token.label;
       form.elements.token.value = "";
-      form.elements.token.required = false;
+      form.elements.token.required = Boolean(token.needs_replacement);
       $("token-form-title").textContent = t("Editar token");
       $("token-save").textContent = t("Guardar cambios");
-      $("token-help").textContent = t("Deja el token en blanco si solo quieres cambiar el nombre.");
+      $("token-help").textContent = t(token.needs_replacement ? "Introduce un PAT nuevo para los repositorios asociados." :
+        "Deja el token en blanco si solo quieres cambiar el nombre.");
       $("token-cancel").hidden = false;
       form.elements.label.focus();
     }, t("Editar ") + token.label);
@@ -187,7 +188,9 @@ function renderManagement() {
     remove.classList.add("danger-text");
     remove.disabled = token.uses > 0;
     if (remove.disabled) remove.title = t("Cambia el token en los repositorios que lo usan antes de quitarlo.");
-    return listEntry(token.label, token.uses === 1 ? t("1 repositorio") : fmt(token.uses) + t(" repositorios"), [edit, remove]);
+    const uses = token.uses === 1 ? t("1 repositorio") : fmt(token.uses) + t(" repositorios");
+    const detail = token.needs_replacement ? t("Pendiente de sustitución") + " · " + uses : uses;
+    return listEntry(token.label, detail, [edit, remove]);
   }));
 }
 
@@ -196,6 +199,12 @@ async function refreshRepositories(preferred) {
   management.repositories = data.repositories;
   management.tokens = data.tokens;
   management.folders = data.folders;
+  const vaultMessage = $("token-vault-message");
+  vaultMessage.textContent = [
+    data.token_warning && t(data.token_warning),
+    data.token_cleanup_pending && t("La limpieza de SQLite está pendiente. Reinicia RepoGlint cuando haya espacio disponible."),
+  ].filter(Boolean).join(" ");
+  vaultMessage.hidden = !vaultMessage.textContent;
   const selector = $("repo-select");
   const repos = management.repositories;
   const options = [];

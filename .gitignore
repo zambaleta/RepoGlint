@@ -3,6 +3,8 @@
 .env.*
 !.env.example
 /private/
+secrets/
+reset-token-key
 config.json
 *.pem
 *.key
@@ -16,9 +18,13 @@ config.json
 .ssh/
 github-token
 dashboard-password
+auth-codes/
+auth-recovery-request
+auth.lock
 
 # Repository mirrors, databases and exports
 /data/
+/caddy-state/
 *.git/
 *.db
 *.db-*

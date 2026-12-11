@@ -14,6 +14,9 @@ from pathlib import Path
 
 from avatars import AvatarCache, GitHubProfiles
 from gitstats import STATS_DATABASES, GitStats, SyncError
+from token_vault import (
+    DEFAULT_KEY_PATH, SCHEMA as VAULT_SCHEMA, UNAVAILABLE, FileKeyStore, TokenUnavailable, TokenVault, encrypt_token,
+)
 
 
 LOG = logging.getLogger("gunicorn.error")
@@ -44,13 +47,23 @@ def validate_slug(slug):
     return slug.strip()
 
 
+def repository_token(db, vault, repo_id):
+    row = db.execute("""
+        SELECT t.id, t.secret FROM repositories r JOIN tokens t ON t.id=r.token_id WHERE r.id=?
+    """, (repo_id,)).fetchone()
+    return vault.decrypt(db, *row) if row else ""
+
+
 class RepositoryRegistry:
-    def __init__(self, data, legacy_slug=None, legacy_secret=lambda: ""):
+    def __init__(self, data, legacy_slug=None, legacy_secret=lambda: "", key_path=DEFAULT_KEY_PATH):
         self.path = data / "repositories.sqlite3"
+        self.vault = TokenVault(FileKeyStore(key_path))
         self.path.touch(mode=0o600, exist_ok=True)
         self.path.chmod(0o600)
         with closing(self.connect()) as db, db:
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA + VAULT_SCHEMA)
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT OR IGNORE INTO token_vault (id, installation) VALUES (1, ?)", (uuid.uuid4().hex,))
             columns = {row[1] for row in db.execute("PRAGMA table_info(repositories)")}
             if "folder" not in columns:
                 db.execute("ALTER TABLE repositories ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
@@ -64,13 +77,39 @@ class RepositoryRegistry:
                         SELECT name FROM repository_folders WHERE name=repositories.folder
                     ) WHERE folder <> ''
                 """)
-            initialized = db.execute("INSERT OR IGNORE INTO setup VALUES ('initialized')").rowcount
-            if initialized and legacy_slug:
-                secret = legacy_secret()
-                token_id = uuid.uuid4().hex if secret else None
-                if token_id:
-                    db.execute("INSERT INTO tokens VALUES (?, ?, ?)", (token_id, "GitHub existente", secret))
-                db.execute("INSERT INTO repositories (id, slug, token_id) VALUES ('legacy', ?, ?)", (validate_slug(legacy_slug), token_id))
+        try:
+            with closing(self.connect()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                initialized = db.execute("INSERT OR IGNORE INTO setup VALUES ('initialized')").rowcount
+                secret = legacy_secret() if initialized and legacy_slug else ""
+                cipher = self.vault.prepare(db, create=bool(secret), allow_reset=True)
+                if initialized and legacy_slug:
+                    token_id = uuid.uuid4().hex if secret else None
+                    if token_id:
+                        db.execute("INSERT INTO tokens VALUES (?, ?, ?)",
+                                   (token_id, "GitHub existente", encrypt_token(cipher, token_id, secret)))
+                    db.execute("INSERT INTO repositories (id, slug, token_id) VALUES ('legacy', ?, ?)",
+                               (validate_slug(legacy_slug), token_id))
+        except TokenUnavailable:
+            # Keep the existing registry readable. No plaintext fallback is allowed.
+            pass
+        self.clean_legacy_pages()
+
+    def clean_legacy_pages(self):
+        try:
+            with closing(self.connect()) as db, db:
+                if not db.execute("SELECT cleanup FROM token_vault WHERE id=1").fetchone()[0]:
+                    return
+                wal = db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+                if wal and db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                    return
+                db.execute("VACUUM")
+                if wal and db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                    return
+                db.execute("UPDATE token_vault SET cleanup=0 WHERE id=1")
+        except sqlite3.OperationalError:
+            # A busy registry or low disk space must not undo the committed migration.
+            pass
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -82,14 +121,29 @@ class RepositoryRegistry:
     def listing(self):
         with closing(self.connect()) as db:
             repos = db.execute("SELECT id, slug, token_id, folder FROM repositories ORDER BY folder COLLATE NOCASE, slug").fetchall()
-            tokens = db.execute("""
-                SELECT t.id, t.label, COUNT(r.id) AS uses
+            token_rows = db.execute("""
+                SELECT t.id, t.label, COUNT(r.id) AS uses, t.secret='' AS missing
                 FROM tokens t LEFT JOIN repositories r ON r.token_id=t.id
                 GROUP BY t.id ORDER BY t.label COLLATE NOCASE, t.id
             """).fetchall()
+            tokens = []
+            for row in token_rows:
+                token = dict(row)
+                if token.pop("missing"):
+                    token["needs_replacement"] = True
+                tokens.append(token)
             folders = [row[0] for row in db.execute("SELECT name FROM repository_folders ORDER BY name")]
-            return dict(repositories=[dict(row) for row in repos], tokens=[dict(row) for row in tokens],
-                        folders=folders)
+            result = dict(repositories=[dict(row) for row in repos], tokens=tokens, folders=folders)
+            try:
+                if tokens or self.vault.metadata(db)[1] or self.vault.keys.load():
+                    self.vault.active_cipher(db)
+                elif not self.vault.keys.provisioned():
+                    raise TokenUnavailable()
+            except TokenUnavailable:
+                result["token_warning"] = UNAVAILABLE
+            if db.execute("SELECT cleanup FROM token_vault WHERE id=1").fetchone()[0]:
+                result["token_cleanup_pending"] = True
+            return result
 
     def create_folder(self, name):
         if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60 or not name.strip().isprintable():
@@ -145,17 +199,24 @@ class RepositoryRegistry:
         if secret is not None and (not isinstance(secret, str) or not re.fullmatch(r"[A-Za-z0-9_]{10,512}", secret.strip())):
             raise RegistryError("El formato del token no es válido.")
         with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not token_id and not secret:
+                raise RegistryError("Introduce el token de GitHub.")
+            if token_id and not db.execute("SELECT 1 FROM tokens WHERE id=?", (token_id,)).fetchone():
+                raise RegistryError("El token ya no existe.", 404)
+            new_id = token_id or uuid.uuid4().hex
+            encrypted = None
+            if secret is not None:
+                cipher = self.vault.prepare(db, create=True)
+                encrypted = encrypt_token(cipher, new_id, secret.strip())
             if token_id:
-                result = db.execute("UPDATE tokens SET label=?, secret=COALESCE(?, secret) WHERE id=?",
-                                    (label.strip(), secret.strip() if secret is not None else None, token_id))
-                if not result.rowcount:
-                    raise RegistryError("El token ya no existe.", 404)
+                db.execute("UPDATE tokens SET label=?, secret=COALESCE(?, secret) WHERE id=?",
+                           (label.strip(), encrypted, token_id))
             else:
-                if not secret:
-                    raise RegistryError("Introduce el token de GitHub.")
-                token_id = uuid.uuid4().hex
-                db.execute("INSERT INTO tokens VALUES (?, ?, ?)", (token_id, label.strip(), secret.strip()))
-        return token_id
+                db.execute("INSERT INTO tokens VALUES (?, ?, ?)", (new_id, label.strip(), encrypted))
+        if encrypted:
+            self.clean_legacy_pages()
+        return new_id
 
     def delete_token(self, token_id):
         with closing(self.connect()) as db, db:
@@ -167,10 +228,7 @@ class RepositoryRegistry:
 
     def token_for(self, repo_id):
         with closing(self.connect()) as db:
-            row = db.execute("""
-                SELECT t.secret FROM repositories r JOIN tokens t ON t.id=r.token_id WHERE r.id=?
-            """, (repo_id,)).fetchone()
-        return row[0] if row else ""
+            return repository_token(db, self.vault, repo_id)
 
     def delete_repository(self, repo_id):
         with closing(self.connect()) as db, db:
@@ -178,9 +236,10 @@ class RepositoryRegistry:
 
 
 class SyncJob:
-    def __init__(self, stats, avatars):
+    def __init__(self, stats, avatars, credential):
         self.stats = stats
         self.avatars = avatars
+        self.credential = credential
         self.lock = threading.Lock()
         self.pending = False
         self.running = False
@@ -196,11 +255,12 @@ class SyncJob:
         error = None
         updated, avatar_revision = self.updated, self.avatar_revision
         try:
+            self.credential()
             if self.stats.sync():
                 updated = self.stats.latest_update()
             self.avatars.refresh()
             avatar_revision = self.stats.latest_update("avatar_revision")
-        except SyncError as exc:
+        except (SyncError, TokenUnavailable) as exc:
             error = str(exc)
         except Exception as exc:
             LOG.error("Error interno de sincronización (%s).", type(exc).__name__)
@@ -226,8 +286,16 @@ class RepositoryManager:
         self.interval = interval
         def legacy_token():
             token_file = config.get("token_file")
-            return Path(token_file).read_text().strip() if token_file and Path(token_file).is_file() else ""
-        self.registry = RepositoryRegistry(data, config.get("repository"), legacy_token)
+            if not token_file:
+                return ""
+            try:
+                return Path(token_file).read_text().strip()
+            except FileNotFoundError:
+                return ""
+            except (OSError, UnicodeError):
+                raise TokenUnavailable() from None
+        key_path = config.get("token_key_file") or os.environ.get("REPOGLINT_TOKEN_KEY_FILE") or DEFAULT_KEY_PATH
+        self.registry = RepositoryRegistry(data, config.get("repository"), legacy_token, key_path)
         self.remote_url = remote_url
         self.lock = threading.RLock()
         self.event = threading.Event()
@@ -253,11 +321,15 @@ class RepositoryManager:
                         source = Path(__file__).resolve()
                         env.update(GIT_ASKPASS=str(source.with_name("askpass.sh")),
                                    REPOGLINT_PYTHON=sys.executable, REPOGLINT_HELPER=str(source),
-                                   REPOGLINT_REGISTRY=str(self.registry.path), REPOGLINT_REPO_ID=repo_id)
+                                   REPOGLINT_REGISTRY=str(self.registry.path), REPOGLINT_REPO_ID=repo_id,
+                                   REPOGLINT_TOKEN_KEY_FILE=str(self.registry.vault.keys.path))
                     return env
                 stats = GitStats(directory, repo["slug"], git_env, remote_url=self.remote_url)
-                github = GitHubProfiles(repo["slug"], lambda: self.registry.token_for(repo_id)) if not self.remote_url else None
-                self.jobs[repo_id] = SyncJob(stats, AvatarCache(stats, github))
+                def credential():
+                    return self.registry.token_for(repo_id)
+
+                github = GitHubProfiles(repo["slug"], credential) if not self.remote_url else None
+                self.jobs[repo_id] = SyncJob(stats, AvatarCache(stats, github), credential)
             return self.jobs[repo_id]
 
     def start(self):
@@ -338,17 +410,16 @@ class RepositoryManager:
 def askpass():
     path = Path(os.environ["REPOGLINT_REGISTRY"])
     repo_id = os.environ["REPOGLINT_REPO_ID"]
+    vault = TokenVault(FileKeyStore(os.environ["REPOGLINT_TOKEN_KEY_FILE"]))
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
-        row = db.execute("""
-            SELECT t.secret FROM repositories r JOIN tokens t ON t.id=r.token_id WHERE r.id=?
-        """, (repo_id,)).fetchone()
-    if not row:
+        secret = repository_token(db, vault, repo_id)
+    if not secret:
         raise SystemExit(1)
-    sys.stdout.write(row[0] + "\n")
+    sys.stdout.write(secret + "\n")
 
 
 if __name__ == "__main__":
     try:
         askpass()
-    except (OSError, sqlite3.Error, KeyError):
+    except (OSError, sqlite3.Error, KeyError, TokenUnavailable):
         raise SystemExit(1) from None

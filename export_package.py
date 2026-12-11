@@ -7,16 +7,17 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 PACKAGE_FILES = (
-    "Dockerfile", ".dockerignore", ".gitignore", "docker-compose.yaml",
-    "requirements.txt", "app.py", "gitstats.py", "avatars.py", "authorship.py", "repositories.py",
+    "Dockerfile", ".dockerignore", ".gitignore", "docker-compose.yaml", "docker-compose.https.yaml",
+    "requirements.txt", "app.py", "auth.py", "gitstats.py", "avatars.py", "authorship.py", "repositories.py", "token_vault.py",
     "export_package.py", "gunicorn.conf.py", "askpass.sh", "config.example.json",
     "README.md", "LICENSE", "static/index.html", "static/style.css", "static/logo.svg",
     "static/i18n.js", "static/dashboard.js",
-    "static/repositories.js", "static/repo_details.js", "static/authorship.js",
+    "static/repositories.js", "static/repo_details.js", "static/authorship.js", "static/auth.js",
+    "templates/auth.html",
 )
 
 PORTS_BLOCK = re.compile(rb'(?m)^(    ports:\r?\n)((?:      [^\r\n]+\r?\n)+)')
-DEFAULT_PORT = b'      - "${REPOGLINT_BIND_ADDRESS:-127.0.0.1}:${REPOGLINT_PORT:-8088}:8000"'
+DEFAULT_PORT = b'      - "127.0.0.1:${REPOGLINT_PORT:-8088}:8000"'
 PUBLISHED_PORT = re.compile(rb'      - "[0-9.]+:[0-9]+:8000"')
 
 

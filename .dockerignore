@@ -1,6 +1,9 @@
 **
+secrets/
+**/secrets/
 !Dockerfile
 !docker-compose.yaml
+!docker-compose.https.yaml
 !.dockerignore
 !.gitignore
 !config.example.json
@@ -8,10 +11,14 @@
 !LICENSE
 !requirements.txt
 !app.py
+!auth.py
+!templates/
+!templates/auth.html
 !gitstats.py
 !avatars.py
 !authorship.py
 !repositories.py
+!token_vault.py
 !export_package.py
 !gunicorn.conf.py
 !askpass.sh
@@ -24,3 +31,4 @@
 !static/repositories.js
 !static/repo_details.js
 !static/authorship.js
+!static/auth.js

@@ -281,6 +281,11 @@ const english = Object.freeze({
   "Ese repositorio ya está en RepoGlint.": "That repository is already in RepoGlint.",
   "Escribe un nombre de entre 1 y 80 caracteres para el token.": "Enter a token name between 1 and 80 characters.",
   "El formato del token no es válido.": "The token format is invalid.",
+  "No se puede utilizar la clave de los tokens. Comprueba el montaje o restaura la copia de la clave.": "The token key is unavailable. Check its mount or restore the key backup.",
+  "Este token necesita un PAT nuevo. Edítalo en la gestión de tokens.": "This token needs a new PAT. Edit it in token management.",
+  "Introduce un PAT nuevo para los repositorios asociados.": "Enter a new PAT for the linked repositories.",
+  "Pendiente de sustitución": "Replacement needed",
+  "La limpieza de SQLite está pendiente. Reinicia RepoGlint cuando haya espacio disponible.": "SQLite cleanup is pending. Restart RepoGlint when disk space is available.",
   "El token ya no existe.": "The token no longer exists.",
   "Introduce el token de GitHub.": "Enter the GitHub token.",
   "Cambia primero el token en los repositorios que lo usan.": "First change the token for the repositories using it.",
@@ -311,7 +316,37 @@ const english = Object.freeze({
   "Git no pudo leer un archivo del árbol del proyecto.": "Git could not read a file in the project tree.",
   "Git devolvió un archivo incompleto.": "Git returned an incomplete file.",
   "Git no pudo contar las líneas del proyecto.": "Git could not count the project lines.",
-  "La carpeta no es válida.": "The folder is invalid."
+  "La carpeta no es válida.": "The folder is invalid.",
+  "Iniciar sesión": "Sign in",
+  "Configurar RepoGlint": "Set up RepoGlint",
+  "Recuperar acceso": "Recover access",
+  "Seguridad": "Security",
+  "Usuario": "Username",
+  "Contraseña": "Password",
+  "Contraseña actual": "Current password",
+  "Nueva contraseña": "New password",
+  "Confirmar contraseña": "Confirm password",
+  "Cambiar contraseña": "Change password",
+  "Código de un solo uso": "One-time code",
+  "Usa al menos 12 caracteres.": "Use at least 12 characters.",
+  "Recordarme": "Remember me",
+  "Ocultar": "Hide",
+  "¿Has olvidado la contraseña?": "Forgot your password?",
+  "Cerrar sesión": "Sign out",
+  "Revocar todas las sesiones": "Revoke all sessions",
+  "Volver al panel": "Back to dashboard",
+  "Volver a iniciar sesión": "Back to sign in",
+  "Abre el archivo": "Open the file",
+  "en el equipo que ejecuta RepoGlint.": "on the computer running RepoGlint.",
+  "Crea el archivo vacío": "Create the empty file",
+  "y reinicia el proyecto. El nuevo código estará en": "and restart the project. The new code will be in",
+  "La contraseña se ha migrado. Retira el archivo antiguo": "The password has been migrated. Remove the old file",
+  "Demasiados intentos. Espera un momento y vuelve a intentarlo.": "Too many attempts. Wait a moment and try again.",
+  "Usuario o contraseña incorrectos.": "Incorrect username or password.",
+  "Usa al menos 12 caracteres y confirma la nueva contraseña.": "Use at least 12 characters and confirm the new password.",
+  "El código no es válido, ha caducado o ya se ha utilizado.": "The code is invalid, expired or has already been used.",
+  "La contraseña actual es incorrecta.": "The current password is incorrect.",
+  "La sesión ha caducado. Vuelve a iniciar sesión.": "Your session has expired. Sign in again."
 });
 
 const preferences = globalThis.repoGlintDemo?.preferences ?? localStorage;
@@ -326,6 +361,17 @@ function t(message) {
   return demoEnglish && Object.hasOwn(demoEnglish, message) ? demoEnglish[message] : message;
 }
 
+function setTheme() {
+  const saved = preferences.getItem("repoglint-theme");
+  const dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  const toggle = document.getElementById("theme");
+  const label = t(dark ? "Activar tema claro" : "Activar tema oscuro");
+  toggle.textContent = dark ? "☀️" : "🌙";
+  toggle.setAttribute("aria-label", label);
+  toggle.title = label;
+}
+
 document.documentElement.lang = uiLanguage;
 if (uiLanguage === "en") {
   const text = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_TEXT);
@@ -337,7 +383,8 @@ if (uiLanguage === "en") {
       if (element.hasAttribute(attribute)) element.setAttribute(attribute, t(element.getAttribute(attribute)));
     }
   }
-  document.getElementById("export-zip").href = "/api/export?ui=en";
+  const exportLink = document.getElementById("export-zip");
+  if (exportLink) exportLink.href = "/api/export?ui=en";
 }
 
 const uiLanguageButton = document.getElementById("ui-language");

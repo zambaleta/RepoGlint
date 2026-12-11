@@ -24,6 +24,7 @@
       <span class="sync-state" id="sync-state" role="status" hidden></span>
       <button id="ui-language" class="secondary" type="button" aria-label="Cambiar a inglés" title="Cambiar a inglés"><span lang="en">English</span></button>
       <button id="theme" class="secondary" type="button" aria-label="Activar tema oscuro" title="Activar tema oscuro">🌙</button>
+      <a id="security-link" class="security-link" hidden>Seguridad</a>
       <div class="sync-actions">
         <button id="refresh" type="button" disabled>Sincronizar</button>
         <button id="refresh-all" class="secondary" type="button" disabled>Sincronizar todos</button>
@@ -213,6 +214,7 @@
       <div id="managed-repos" class="managed-folders" aria-label="Repositorios guardados"></div>
     </section>
     <section id="manage-tokens" aria-labelledby="token-form-title" hidden>
+      <p class="message" id="token-vault-message" role="status" hidden></p>
       <form class="manage-form" id="token-form">
         <h3 id="token-form-title">Guardar token</h3>
         <label>Nombre<input name="label" placeholder="Personal, equipo…" maxlength="80" required></label>

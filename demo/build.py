@@ -22,8 +22,10 @@ def build(output):
         raise SystemExit("The shared frontend entry point has changed.")
     includes = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
     for entry in includes:
-        if entry.startswith("!static/") and not entry.endswith("/") and entry != "!static/index.html":
+        if entry.startswith("!static/") and not entry.endswith("/") and entry not in ("!static/index.html", "!static/auth.js"):
             asset = Path(entry[1:])
+            if "secrets" in asset.parts:
+                continue
             target = output / asset
             if (ROOT / asset).resolve() != ROOT / asset:
                 raise SystemExit(f"Unexpected asset path: {asset}")

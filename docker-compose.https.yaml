@@ -1,0 +1,85 @@
+name: repoglint
+services:
+  repoglint:
+    image: "${REPOGLINT_IMAGE:-ghcr.io/zambaleta/repoglint:latest}"
+    user: "${REPOGLINT_UID:-1000}:${REPOGLINT_GID:-1000}"
+    restart: unless-stopped
+    environment:
+      REPOGLINT_AUTH_MODE: https
+      REPOGLINT_TRUSTED_HOSTS: "${REPOGLINT_HTTPS_HOST:?Set the NAS or Docker host IP or DNS name}"
+    volumes:
+      - type: bind
+        source: ./data
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./private
+        target: /run/repoglint
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./secrets
+        target: /run/repoglint-secrets
+        bind:
+          create_host_path: false
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: local
+      options:
+        max-size: "2m"
+        max-file: "2"
+
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "${REPOGLINT_UID:-1000}:${REPOGLINT_GID:-1000}"
+    restart: unless-stopped
+    depends_on:
+      - repoglint
+    environment:
+      REPOGLINT_HTTPS_HOST: "${REPOGLINT_HTTPS_HOST:?Set the NAS or Docker host IP or DNS name}"
+    ports:
+      - "${REPOGLINT_HTTPS_BIND:-127.0.0.1}:${REPOGLINT_HTTPS_PORT:-8443}:8443"
+    volumes:
+      - type: bind
+        source: ./caddy-state
+        target: /data
+        bind:
+          create_host_path: false
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: local
+      options:
+        max-size: "2m"
+        max-file: "2"
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        exec caddy run --config - --adapter caddyfile <<'CADDYFILE'
+        {
+          admin off
+          persist_config off
+          skip_install_trust
+          auto_https disable_redirects
+          default_sni {$$REPOGLINT_HTTPS_HOST}
+          servers {
+            protocols h1 h2
+          }
+        }
+
+        https://{$$REPOGLINT_HTTPS_HOST}:8443 {
+          tls internal
+          reverse_proxy repoglint:8000
+        }
+        CADDYFILE

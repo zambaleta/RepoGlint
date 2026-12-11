@@ -33,6 +33,7 @@ let syncError = "";
 let allSyncRequested = false;
 let allSyncNoticeTimer;
 const syncAction = {method: "POST", headers: {"X-RepoGlint-Action": "sync"}};
+let sessionCsrf;
 
 function el(tag, label, cls) {
   const node = document.createElement(tag);
@@ -72,17 +73,6 @@ function color(index) {
   return "hsl(" + (hues[index] ?? (266 + index * 137.5) % 360) + " 76% " + lightness + "%)";
 }
 
-function setTheme() {
-  const saved = preferences.getItem("repoglint-theme");
-  const dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-  const toggle = $("theme");
-  const label = dark ? t("Activar tema claro") : t("Activar tema oscuro");
-  toggle.textContent = dark ? "☀️" : "🌙";
-  toggle.setAttribute("aria-label", label);
-  toggle.title = label;
-}
-
 function asDateTime(date) {
   return new Intl.DateTimeFormat(uiLocale, {
     dateStyle: "short", timeStyle: "short", timeZone: state.data?.timezone || "Europe/Madrid",
@@ -97,6 +87,10 @@ function showError() {
 async function api(path, options) {
   const headers = new Headers(options?.headers);
   headers.set("Accept-Language", uiLanguage);
+  if (!demo && options?.method && options.method !== "GET") {
+    sessionCsrf ??= (await api("/api/session")).csrf;
+    headers.set("X-RepoGlint-CSRF", sessionCsrf);
+  }
   let response;
   try {
     const request = {...options, headers};
@@ -104,12 +98,31 @@ async function api(path, options) {
   } catch {
     throw Error(t("No se pudo completar la petición."));
   }
-  if (response.status === 401) throw Error(t("Introduce las credenciales de RepoGlint para acceder."));
+  if (response.status === 401) {
+    if (!demo) location.replace("/login");
+    throw Error(t("La sesión ha caducado. Vuelve a iniciar sesión."));
+  }
   const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {
     throw Object.assign(Error(t(data?.error || "No se pudo completar la petición.")), {status: response.status});
   }
   return data;
+}
+
+if (!demo) {
+  const securityLink = $("security-link");
+  securityLink.href = "/security";
+  securityLink.hidden = false;
+  let lastActivity = 0;
+  function recordActivity(event) {
+    const now = Date.now();
+    if (!event.isTrusted || now - lastActivity < 60_000) return;
+    lastActivity = now;
+    void api("/api/session/activity", {method: "POST"}).catch(() => {});
+  }
+  document.addEventListener("pointerdown", recordActivity, {passive: true});
+  document.addEventListener("wheel", recordActivity, {passive: true});
+  document.addEventListener("keydown", recordActivity);
 }
 
 function avatarUrl(identity, repo = state.repoId) {

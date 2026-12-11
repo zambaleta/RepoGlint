@@ -1,18 +1,19 @@
 """RepoGlint dashboard and authenticated repository management."""
 import datetime as dt
-import hmac
 import json
 import re
 from pathlib import Path
 from zoneinfo import ZoneInfo
 import os
 
-from flask import Flask, Response, jsonify, request, send_file, send_from_directory
+from flask import Flask, Response, g, jsonify, request, send_file, send_from_directory
 
+from auth import AuthStore, configure_auth
 from authorship import AuthorshipStore
 from export_package import build_export
 from gitstats import LANGUAGES, SyncError
 from repositories import RegistryError, RepositoryManager
+from token_vault import TokenUnavailable
 
 
 DEFAULT_EXCLUDES = [
@@ -28,22 +29,19 @@ def settings():
         path = Path("/run/gitpulse/config.json")
     try:
         config = json.loads(path.read_text())
-        config["password"] = path.with_name("dashboard-password").read_text().strip()
+        config["legacy_password_file"] = path.with_name("dashboard-password")
         if config.get("repository"):
             config["token_file"] = path.with_name("github-token")
         return config
     except (OSError, ValueError, TypeError):
-        raise SystemExit("Completa y protege config.json y dashboard-password.") from None
+        raise SystemExit("Completa y protege config.json.") from None
 
 
 def create_app(config=None, data=None, remote_url=None):
-    config = settings() if config is None else config
+    config = settings() if config is None else dict(config)
     user = config.get("username", "repoglint")
-    password = config.get("password", "")
     if not isinstance(user, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", user):
         raise ValueError("Configura un nombre de usuario válido.")
-    if not isinstance(password, str) or len(password) < 12:
-        raise ValueError("La contraseña del dashboard debe tener al menos 12 caracteres.")
     interval = config.get("sync_interval_seconds", 300)
     if type(interval) is not int or interval < 60:
         raise ValueError("sync_interval_seconds debe ser un entero de al menos 60 segundos.")
@@ -55,6 +53,11 @@ def create_app(config=None, data=None, remote_url=None):
 
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 4096
+    trusted_hosts = os.environ.get("REPOGLINT_TRUSTED_HOSTS")
+    if trusted_hosts is not None:
+        app.config["TRUSTED_HOSTS"] = [host.strip() for host in trusted_hosts.split(",") if host.strip()]
+    store = AuthStore(data, config.pop("legacy_password_file", None), config.pop("password", None))
+    configure_auth(app, store, user, os.environ.get("REPOGLINT_AUTH_MODE", "https"))
     manager = RepositoryManager(data, config, interval, remote_url)
     registry = manager.registry
     app.extensions["repoglint_manager"] = manager
@@ -63,30 +66,20 @@ def create_app(config=None, data=None, remote_url=None):
     def registry_error(error):
         return jsonify(error=str(error)), error.status
 
-    @app.before_request
-    def authenticate():
-        auth = request.authorization
-        if auth and auth.type == "basic":
-            user_ok = hmac.compare_digest((auth.username or "").encode(), user.encode())
-            password_ok = hmac.compare_digest((auth.password or "").encode(), password.encode())
-            if user_ok and password_ok:
-                if request.method in ("POST", "PATCH", "DELETE"):
-                    expected = {"refresh": "sync", "refresh_all": "sync", "file_ranking": "query"}.get(
-                        request.endpoint, "manage")
-                    action = request.headers.get("X-RepoGlint-Action", request.headers.get("X-GitPulse-Action"))
-                    if action != expected:
-                        return jsonify(error="Solicitud no válida."), 403
-                return None
-        return "", 401, {"WWW-Authenticate": 'Basic realm="RepoGlint", charset="UTF-8"'}
+    @app.errorhandler(TokenUnavailable)
+    def unavailable_token(error):
+        return jsonify(error=str(error)), 503
 
     @app.after_request
     def protect(response):
+        auth_form = getattr(g, "auth_form", False)
+        form_action = "'self'" if auth_form else "'none'"
         response.headers.update({
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY",
-            "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+            "Referrer-Policy": "same-origin" if auth_form else "no-referrer",
+            "Content-Security-Policy": f"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action {form_action}",
         })
         return response
 
