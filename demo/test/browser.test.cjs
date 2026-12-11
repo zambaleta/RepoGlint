@@ -73,6 +73,29 @@ const valueIs = (page, selector, text) => page.waitForFunction(([selector, text]
 const contains = (page, selector, text) => page.waitForFunction(([selector, text]) =>
   document.querySelector(selector)?.textContent.includes(text), [selector, text]);
 
+const headerControls = [".brand", ".demo-badge", "#repo-select", "#manage-open", "#sync-state",
+  "#ui-language", "#theme", "#refresh", "#refresh-all"];
+
+for (const colorScheme of ["light", "dark"]) {
+  test("Spanish demo header fits one row at 1326px in " + colorScheme, async () => {
+    const {context, page} = await demoPage({viewport: {width: 1326, height: 900}, colorScheme});
+    try {
+      assert.equal(await page.locator("html").getAttribute("lang"), "es");
+      assert.equal(await page.locator("html").getAttribute("data-theme"), colorScheme);
+      await page.locator("#sync-state").waitFor();
+      const bar = await page.locator(".topbar-inner").boundingBox();
+      for (const selector of headerControls) {
+        const box = await page.locator(selector).boundingBox();
+        assert.ok(box && box.width > 0 && box.height > 0, selector);
+        assert.ok(Math.abs(box.y + box.height / 2 - bar.y - bar.height / 2) <= 1,
+          selector + " should be centered in the header row");
+      }
+      const padding = await page.locator(".topbar-inner").evaluate(el => parseFloat(getComputedStyle(el).paddingTop));
+      assert.ok(padding >= 10 && padding <= 14);
+    } finally { await context.close(); }
+  });
+}
+
 test("desktop dashboard, coherent data and shared visualization controls", async () => {
   const {context, page, external, errors} = await demoPage({viewport: {width: 1440, height: 900}, colorScheme: "light"});
   try {
@@ -174,6 +197,14 @@ test("mobile English and dark theme, simulation persists and can be reset", asyn
     await contains(page, ".demo-notice", "All data is fictional.");
     assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "mobile viewport overflows");
+    const boxes = [];
+    for (const selector of headerControls.filter(selector => selector !== ".demo-badge")) {
+      const box = await page.locator(selector).boundingBox();
+      assert.ok(box && box.width > 0 && box.height > 0 && box.x >= 0 && box.x + box.width <= 390, selector);
+      assert.ok(boxes.every(other => box.x >= other.x + other.width || other.x >= box.x + box.width ||
+        box.y >= other.y + other.height || other.y >= box.y + box.height), selector + " overlaps another control");
+      boxes.push(box);
+    }
     await page.setViewportSize({width: 320, height: 740});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "320px viewport overflows");
     await page.locator("#theme").click();

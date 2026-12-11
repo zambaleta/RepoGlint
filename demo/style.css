@@ -1,3 +1,7 @@
+[data-demo] .topbar-inner { padding-block: 12px }
+@media (min-width: 691px) {
+  [data-demo] .repository-menu { flex: 1 1 15rem }
+}
 .demo-badge {
   padding: 3px 7px;
   border-radius: 6px;
