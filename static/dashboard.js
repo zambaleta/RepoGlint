@@ -33,6 +33,7 @@ let syncError = "";
 let allSyncRequested = false;
 let allSyncNoticeTimer;
 const syncAction = {method: "POST", headers: {"X-RepoGlint-Action": "sync"}};
+const guest = document.documentElement.hasAttribute("data-guest");
 let sessionCsrf;
 
 function el(tag, label, cls) {
@@ -87,7 +88,7 @@ function showError() {
 async function api(path, options) {
   const headers = new Headers(options?.headers);
   headers.set("Accept-Language", uiLanguage);
-  if (!demo && options?.method && options.method !== "GET") {
+  if (!demo && !guest && options?.method && options.method !== "GET") {
     sessionCsrf ??= (await api("/api/session")).csrf;
     headers.set("X-RepoGlint-CSRF", sessionCsrf);
   }
@@ -109,10 +110,19 @@ async function api(path, options) {
   return data;
 }
 
-if (!demo) {
+if (guest) {
+  const login = el("a", t("Iniciar sesión"), "security-link");
+  login.href = "/login";
+  $("manage-open").after(login);
+  $("empty-repositories").querySelector("p").textContent = t("No hay repositorios compartidos.");
+}
+if (!demo && !guest) {
+  $("manage-open").textContent = t("Ajustes");
+  $("manage-title").textContent = t("Ajustes");
   const securityLink = $("security-link");
   securityLink.href = "/security";
   securityLink.hidden = false;
+  document.querySelector(".manage-tabs").append(securityLink);
   let lastActivity = 0;
   function recordActivity(event) {
     const now = Date.now();

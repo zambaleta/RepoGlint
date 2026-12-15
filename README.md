@@ -222,10 +222,10 @@ RepoGlint was developed with the assistance of AI.
 
 ### Acceso a la instancia
 
-En **Gestionar → Acceso a la instancia**, el administrador puede elegir:
+En **Ajustes → Seguridad → Acceso a la instancia**, el administrador puede elegir:
 
 - **Inicio de sesión para todo** es el valor inicial y el de las instalaciones anteriores.
-- **Estadísticas compartidas** muestra a invitados únicamente commits de las últimas 52 semanas, estrellas, forks e incidencias abiertas (incluidas las pull requests) de los repositorios seleccionados. La selección inicial está vacía. RepoGlint consulta la API pública de GitHub sin credenciales en cada lectura. Si GitHub no confirma que el repositorio es público, incluso por un límite de peticiones, lo omite. El historial local y el panel completo requieren iniciar sesión.
+- **Compartir** permite a los invitados consultar el panel completo de estadísticas locales y sus filtros para los repositorios elegidos, incluidos los privados. En Ajustes → Compartir, revisa y guarda la selección. La actualización parte de una selección vacía para el nuevo panel. Quitar un repositorio y guardar revoca las lecturas posteriores.
 - **Estadísticas y gestión sin login propio** permite a cualquier visitante con acceso a la instancia consultar repositorios privados y administrarlos. Requiere una segunda confirmación. Las credenciales de la cuenta se conservan. La seguridad de la cuenta y este ajuste siguen requiriendo la contraseña.
 
 Cloudflare Access controla por separado quién puede llegar a la instancia. La política de RepoGlint se conserva en el volumen de datos. Para forzar el modo protegido desde el despliegue, crea el archivo vacío `auth-recovery-request` en ese volumen y reinicia RepoGlint. El procedimiento de recuperación de contraseña existente también genera un código privado de recuperación.

@@ -64,6 +64,7 @@
         {% if page == "login" %}
         <a href="/recover">¿Has olvidado la contraseña?</a>
         {% elif page == "security" %}
+        <p><a id="account-access-settings" href="/access">Acceso a la instancia</a></p>
         <form method="post" action="/logout">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <button class="secondary" type="submit">Cerrar sesión</button>

@@ -69,42 +69,36 @@ class AuthenticationTests(unittest.TestCase):
                                               for name in ("public", "private", "unknown", "unlisted")]
         admin, guest = app.test_client(), app.test_client()
         self.assertEqual(guest.get("/").status_code, 302)
-        self.assertEqual(guest.get("/api/shared-statistics").status_code, 401)
         self.sign_in(admin)
-        self.form(admin, "/access", mode="shared")
-        self.assertEqual(guest.get("/api/shared-statistics").json, {"repositories": []})
-        self.form(admin, "/access", mode="shared", shared=[public, private, unknown])
+        with self.db() as db:
+            db.execute("CREATE TABLE shared_repositories (id TEXT PRIMARY KEY, slug TEXT)")
+            db.execute("INSERT INTO shared_repositories VALUES (?, ?)", (private, "fixture/private"))
+            db.execute("INSERT INTO access_policy VALUES (1, 'shared')")
+        self.assertEqual(self.form(admin, "/access", mode="shared", shared=[private]).status_code, 400)
+        self.assertEqual(self.app().test_client().get("/api/repositories").json, {"repositories": []})
+        self.form(admin, "/access", mode="shared", sharing_version="dashboard-v1", shared=[public, private])
         guest = self.app().test_client()
-        def github(host, path, headers):
-            self.assertNotIn("Authorization", headers)
-            if path == "/repos/fixture/public/stats/participation":
-                return "application/json", json.dumps({"all": [1] * 52}).encode()
-            slug = path.removeprefix("/repos/")
-            self.assertNotEqual(slug, "fixture/unlisted")
-            meta = dict(full_name=slug, private=False, visibility="public", stargazers_count=2,
-                        forks_count=3, open_issues_count=4, unused="private-field")
-            if slug.endswith("private"):
-                meta["private"] = True
-            elif slug.endswith("unknown"):
-                del meta["visibility"]
-            return "application/json", json.dumps(meta).encode()
-        with patch("avatars.GitHubProfiles.get", side_effect=github):
-            response = guest.get("/api/shared-statistics?repo=" + private)
-            self.assertEqual(response.json, {"repositories": [dict(repository="fixture/public", stargazers_count=2,
-                                                                    forks_count=3, open_issues_count=4, commits_52_weeks=52)]})
-            self.assertIn("no-store", response.headers["Cache-Control"])
-            self.assertIn(b"fixture/public", guest.get("/").data)
-        with patch("avatars.GitHubProfiles.get", side_effect=OSError):
-            self.assertEqual(guest.get("/api/shared-statistics").json, {"repositories": []})
-        for route in ("export", "session", "data", "repositories", "history", "tree", "ranking", "status",
-                      "authorship", "avatars/abc"):
-            self.assertEqual(guest.get("/api/" + route + "?repo=" + private).status_code, 401, route)
+        response = guest.get("/api/repositories")
+        self.assertEqual({(r["id"], r["slug"]) for r in response.json["repositories"]},
+                         {(public, "fixture/public"), (private, "fixture/private")})
+        self.assertIn("no-store", response.headers["Cache-Control"])
+        self.assertIn(b"data-guest", guest.get("/").data)
+        for repo_id in (public, private):
+            self.assertEqual(guest.get("/api/status?repo=" + repo_id).status_code, 200)
+        for repo_id in (unknown, unlisted):
+            self.assertEqual(guest.get("/?repo=" + repo_id).status_code, 404)
+            for route in ("data", "history", "tree", "ranking", "status", "avatars/abc"):
+                self.assertEqual(guest.get("/api/" + route + "?repo=" + repo_id).status_code, 404)
+        self.form(admin, "/access", mode="shared", sharing_version="dashboard-v1", shared=[public])
+        self.assertEqual(guest.get("/api/data?repo=" + private).status_code, 404)
+        for route in ("export", "session", "authorship"):
+            self.assertEqual(guest.get("/api/" + route + "?repo=" + public).status_code, 401)
         for route in ("folders", "refresh", "refresh/all", "tokens", "files", "repositories", "authorship"):
             self.assertEqual(guest.post("/api/" + route, json={}).status_code, 401, route)
         for route in ("/security", "/access", "/static/index.html"):
             self.assertEqual(guest.get(route).status_code, 302)
         self.assertEqual(self.form(admin, "/access", mode="open").status_code, 200)
-        self.assertEqual(guest.get("/api/repositories").status_code, 401)
+        self.assertEqual(guest.get("/api/export").status_code, 401)
         self.assertEqual(admin.post("/access", data={"mode": "open", "confirm_open": "yes"}).status_code, 403)
         self.assertEqual(self.form(admin, "/access", mode="open", confirm_open="yes").status_code, 303)
         guest = self.app().test_client()

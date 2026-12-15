@@ -197,8 +197,8 @@ function renderManagement() {
 async function refreshRepositories(preferred) {
   const data = await api("/api/repositories");
   management.repositories = data.repositories;
-  management.tokens = data.tokens;
-  management.folders = data.folders;
+  management.tokens = data.tokens || [];
+  management.folders = data.folders || [];
   const vaultMessage = $("token-vault-message");
   vaultMessage.textContent = [
     data.token_warning && t(data.token_warning),
@@ -219,11 +219,12 @@ async function refreshRepositories(preferred) {
   }
   selector.replaceChildren(...(options.length ? options : [new Option(t("Sin repositorios"), "")]));
   selector.disabled = !repos.length;
-  const next = [preferred, state.repoId, preferences.getItem("repoglint-repository")]
+  const linked = guest ? new URLSearchParams(location.search).get("repo") : null;
+  const next = [preferred, state.repoId, linked, preferences.getItem("repoglint-repository")]
     .find(id => repos.some(repo => repo.id === id)) || repos[0]?.id || "";
   selector.value = next;
-  renderManagement();
-  if (!$("manage-authors").hidden && !repos.some(repo => repo.id === authorEditor.repo?.id)) {
+  if (!guest) renderManagement();
+  if (!guest && !$("manage-authors").hidden && !repos.some(repo => repo.id === authorEditor.repo?.id)) {
     void openAuthorship(repos.find(repo => repo.id === next));
   }
   if (state.repoId !== next || !next) await openRepository(next);
@@ -231,10 +232,10 @@ async function refreshRepositories(preferred) {
 
 function showManagement(tab = "repos") {
   if (!globalThis.repoGlintDemo && !$("access-settings")) {
-    const link = el("a", t("Acceso a la instancia"), "manage-download");
+    const link = el("a", t("Compartir"), "manage-download");
     link.id = "access-settings";
     link.href = "/access?lang=" + document.documentElement.lang;
-    $("export-zip").before(link);
+    document.querySelector(".manage-tabs").append(link);
   }
   showManagementTab(tab);
   if (!$("manage-dialog").open) $("manage-dialog").showModal();

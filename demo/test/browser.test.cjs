@@ -342,7 +342,7 @@ test("Flask retains authentication, full management and clean ZIP", async () => 
       await page.locator("#folder-save").click();
       await page.waitForFunction(() => [...document.querySelector("#repo-form select[name=folder]").options]
         .some(option => option.value === "Authentication test folder"));
-      await page.getByRole("link", {name: "Instance access"}).click();
+      await page.getByRole("link", {name: "Sharing"}).click();
       await page.getByLabel("Access mode").selectOption("shared");
       await page.getByRole("button", {name: "Save"}).click();
       await page.getByText("Settings saved.").waitFor();
@@ -350,8 +350,7 @@ test("Flask retains authentication, full management and clean ZIP", async () => 
       try {
         const shared = await visitor.newPage();
         await shared.goto(flaskUrl + "/?lang=en");
-        await shared.getByRole("heading", {name: "Shared statistics"}).waitFor();
-        await shared.getByText("No shared statistics available.").waitFor();
+        await shared.locator("html[data-guest] #empty-repositories").waitFor();
         await page.getByLabel("Access mode").selectOption("open");
         await page.getByRole("button", {name: "Save"}).click();
         await page.getByRole("button", {name: "Allow anyone to administer"}).click();
@@ -382,6 +381,7 @@ test("Flask retains authentication, full management and clean ZIP", async () => 
         "    assert b'/static/dashboard.js' in html and b'./demo/' not in html",
       ].join("\n"), output], {cwd: root});
       await page.keyboard.press("Escape");
+      await page.locator("#manage-open").click();
       await page.getByRole("link", {name: "Security"}).click();
       assert.equal(await page.locator("#new_password").getAttribute("autocomplete"), "new-password");
       await page.getByRole("button", {name: "Sign out", exact: true}).click();
@@ -391,5 +391,78 @@ test("Flask retains authentication, full management and clean ZIP", async () => 
   } catch (error) {
     error.message += "\n" + errorLog;
     throw error;
+  }
+});
+
+test("authenticated Spanish header fits desktop and wraps on mobile", async () => {
+  const fixture = mkdtempSync(path.join(work, "header-"));
+  const server = spawn(python, ["-B", "demo/test/self_hosted.py", path.join(fixture, "data"), "--header"], {cwd: root});
+  const context = await browser.newContext({colorScheme: "dark"});
+  try {
+    const [port] = await Promise.race([once(server.stdout, "data"), once(server, "exit").then(() => {
+      throw Error("Header fixture exited before listening");
+    })]);
+    const page = await context.newPage();
+    await page.goto("http://127.0.0.1:" + port.toString().trim());
+    await page.locator("#password").fill("synthetic-browser-test-password");
+    await page.getByRole("button", {name: "Iniciar sesión", exact: true}).click();
+    await contains(page, "#sync-state", "Última consulta");
+    assert.equal(await page.locator("#repo-select option:checked").innerText(), "owner-name/RepositoryAnalytics");
+    for (const width of [2048, 1326, 390]) {
+      await page.setViewportSize({width, height: 850});
+      const bar = await page.locator(".topbar-inner").boundingBox();
+      const boxes = [];
+      for (const selector of [".brand", "#repo-select", "#manage-open", "#sync-state", "#ui-language",
+        "#theme", "#refresh", "#refresh-all"]) {
+        const box = await page.locator(selector).boundingBox();
+        assert.ok(box && box.width > 0 && box.height > 0 && box.x >= 0 && box.x + box.width <= width, selector);
+        assert.ok(boxes.every(b => box.x >= b.x + b.width || b.x >= box.x + box.width ||
+          box.y >= b.y + b.height || b.y >= box.y + box.height), selector);
+        boxes.push(box);
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (width > 390) {
+        assert.ok(boxes.every(b => Math.abs(b.y + b.height / 2 - bar.y - bar.height / 2) <= 1));
+        const top = Math.min(...boxes.map(b => b.y)) - bar.y;
+        assert.ok(top >= 12 && top <= 16);
+      }
+    }
+    await page.setViewportSize({width: 1326, height: 850});
+    for (const [running, error, label] of [[true, null, "Sincronizando"], [false, null, "Última consulta"],
+      [false, "Error de sincronización", "Error de sincronización"]]) {
+      await page.route("**/api/status?*", async route => {
+        const response = await route.fetch();
+        await route.fulfill({response, json: {...await response.json(), running, error}});
+      });
+      await page.evaluate(() => loadStatus());
+      await contains(page, "#sync-state", label);
+      const state = await page.locator("#sync-state").boundingBox();
+      const brand = await page.locator(".brand").boundingBox();
+      assert.ok(Math.abs(state.y + state.height / 2 - brand.y - brand.height / 2) <= 1);
+      await page.unroute("**/api/status?*");
+    }
+    await page.locator("#manage-open").click();
+    await page.getByRole("link", {name: "Compartir"}).click();
+    await page.locator("select[name=mode]").selectOption("shared");
+    for (const choice of await page.locator("input[name=shared]").all()) await choice.check();
+    await page.getByRole("button", {name: "Guardar"}).click();
+    const visitor = await browser.newContext({viewport: {width: 390, height: 850}, colorScheme: "dark"});
+    try {
+      const shared = await visitor.newPage();
+      await shared.goto(new URL("/", page.url()).href);
+      await shared.locator("#active-dashboard").waitFor();
+      await shared.locator("#daily-activity").waitFor();
+      assert.equal(await shared.locator("#manage-open").isVisible(), false);
+      for (const name of ["team/private-fixture", "owner-name/RepositoryAnalytics"]) {
+        await shared.selectOption("#repo-select", {label: name});
+        await contains(shared, "#repo", name);
+        await shared.selectOption("#period", "7");
+        await shared.locator("#daily-activity").waitFor();
+      }
+      assert.ok(await shared.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    } finally { await visitor.close(); }
+  } finally {
+    await context.close();
+    if (server.exitCode === null && server.signalCode === null) server.kill();
   }
 });

@@ -19,3 +19,6 @@ for (const toggle of document.querySelectorAll("[data-password-toggle]")) {
   });
   field.form.addEventListener("submit", () => { field.type = "password"; });
 }
+
+const accessSettings = document.getElementById("account-access-settings");
+if (accessSettings) accessSettings.href = "/access?lang=" + uiLanguage;

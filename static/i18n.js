@@ -1,6 +1,9 @@
 "use strict";
 
 const english = Object.freeze({
+  "No hay repositorios compartidos.": "No repositories are shared.",
+  "Ajustes": "Settings",
+  "Compartir": "Sharing",
   "Acceso a la instancia": "Instance access",
   "RepoGlint · Actividad del repositorio": "RepoGlint · Repository activity",
   "Inicio de RepoGlint": "RepoGlint home",

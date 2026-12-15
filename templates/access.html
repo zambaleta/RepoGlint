@@ -6,7 +6,8 @@
 <h1>{{ 'Instance access' if en else 'Acceso a la instancia' }}</h1>
 <p>{{ 'Cloudflare Access is an independent layer. These settings control access inside RepoGlint.' if en else 'Cloudflare Access es una capa independiente. Estos ajustes controlan el acceso dentro de RepoGlint.' }}</p>
 {% if request.args.get('saved') and not confirm %}<p role="status">{{ 'Settings saved.' if en else 'Ajustes guardados.' }}</p>{% endif %}
-<form method="post" class="manage-form">
+<form method="post" class="manage-form sharing-form">
+<input type="hidden" name="sharing_version" value="dashboard-v1">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {% if confirm %}
 <h2>{{ 'Confirm open administration' if en else 'Confirmar la administración abierta' }}</h2>
@@ -22,7 +23,7 @@
 <option value="{{ id }}" {% if mode == id %}selected{% endif %}>{{ label if en else es }}</option>{% endfor %}
 </select></label>
 <fieldset><legend>{{ 'Repositories to share in read-only mode' if en else 'Repositorios que compartir en modo de solo lectura' }}</legend>
-<p>{{ 'Only repositories currently verified as public on GitHub appear. Guests see commit activity, stars, forks and open issues (including pull requests).' if en else 'Solo aparecen repositorios que GitHub confirma como públicos en ese momento. Los invitados ven actividad de commits, estrellas, forks e incidencias abiertas (incluidas las pull requests).' }}</p>
+<p>{{ 'Guests see the full read-only dashboard for every selected repository, including private ones. Review and save your selection.' if en else 'Los invitados ven el panel completo de solo lectura de cada repositorio marcado, incluidos los privados. Revisa y guarda la selección.' }}</p>
 {% for repo in repos %}<label><input type="checkbox" name="shared" value="{{ repo.id }}" {% if repo.id in shared %}checked{% endif %}> {{ repo.slug }}</label>{% endfor %}
 </fieldset><button>{{ 'Save' if en else 'Guardar' }}</button>
 {% endif %}</form></main></html>

@@ -610,3 +610,24 @@ html:has(#tree-dialog[open]) { overflow: hidden }
   .repo-facts { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .manage-tabs { flex-wrap: wrap }
 }
+
+.topbar-inner { padding-block: 14px }
+@media (min-width: 691px) {
+  .topbar-inner { width: min(100% - 64px, 1440px) }
+  .repository-menu { flex: 1 1 15rem }
+}
+@media (max-width: 690px) {
+  .topbar-inner .repository-menu { order: 0 }
+  .topbar-inner .top-actions { flex-wrap: wrap; justify-content: flex-start }
+  .top-actions .sync-state { margin-left: 0 }
+}
+
+[data-guest] :is(#manage-open, #empty-add, .sync-actions, #security-link) { display: none }
+.sharing-form { max-width: 46rem; grid-template-columns: 1fr }
+.sharing-form select, .sharing-form button { width: fit-content; max-width: 100% }
+.sharing-form fieldset { min-width: 0 }
+.sharing-form fieldset label { display: flex; align-items: center; gap: 8px; padding-block: 5px; overflow-wrap: anywhere }
+.sharing-form input[type=checkbox] { width: auto }
+
+.manage-tabs { align-items: center; flex-wrap: wrap }
+.manage-tabs a { padding: 6px 10px; font-size: .85rem; font-weight: 650 }

@@ -29,7 +29,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS access_policy (
     id INTEGER PRIMARY KEY CHECK (id = 1), mode TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS shared_repositories (id TEXT PRIMARY KEY, slug TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS shared_dashboard_repositories (id TEXT PRIMARY KEY, slug TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS account (
     id INTEGER PRIMARY KEY CHECK (id = 1), password_hash TEXT NOT NULL
 );
@@ -73,7 +73,7 @@ class AuthStore:
                 self.csrf_key = db.execute("SELECT csrf_key FROM auth_meta WHERE id=1").fetchone()[0]
                 if self.account(db) is None:
                     db.execute("DELETE FROM access_policy")
-                    db.execute("DELETE FROM shared_repositories")
+                    db.execute("DELETE FROM shared_dashboard_repositories")
                     password = legacy_password
                     if password is None and legacy_file is not None:
                         try:
@@ -129,13 +129,13 @@ class AuthStore:
 
     def shared_repositories(self):
         with closing(self.connect()) as db:
-            return dict(db.execute("SELECT id, slug FROM shared_repositories"))
+            return dict(db.execute("SELECT id, slug FROM shared_dashboard_repositories"))
 
     def set_access(self, mode, shared):
         with self.transaction() as db:
             db.execute("INSERT OR REPLACE INTO access_policy VALUES (1, ?)", (mode,))
-            db.execute("DELETE FROM shared_repositories")
-            db.executemany("INSERT INTO shared_repositories VALUES (?, ?)", shared.items())
+            db.execute("DELETE FROM shared_dashboard_repositories")
+            db.executemany("INSERT INTO shared_dashboard_repositories VALUES (?, ?)", shared.items())
 
     def reserve_attempt(self, scope):
         now = int(time.time())
@@ -332,9 +332,16 @@ def configure_auth(app, store, username, mode):
         key = store.session(token)
         if key is None:
             access = store.access_mode()
-            if access == "shared" and endpoint in ("index", "shared_stats") and request.method in ("GET", "HEAD"):
-                g.shared_view = True
-                return None
+            if access == "shared":
+                public_read = endpoint in {"index", "repositories", "dashboard", "status", "ranking",
+                                           "history", "tree", "avatar"} and request.method in ("GET", "HEAD")
+                asset = endpoint == "static" and request.view_args["filename"] in {
+                    "dashboard.js", "repositories.js", "authorship.js", "repo_details.js"}
+                query = (endpoint == "file_ranking" and request.method == "POST" and same_origin()
+                         and request.is_json and request.headers.get("X-RepoGlint-Action") == "query")
+                if public_read or asset or query:
+                    g.shared_view = True
+                    return None
             if access == "open" and endpoint not in ("access_settings", "security", "logout", "revoke_sessions"):
                 # Bind anonymous writes to a per-browser cookie and the usual origin/action checks.
                 guest_cookie = prefix + "repoglint-visitor"

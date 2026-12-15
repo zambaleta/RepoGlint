@@ -9,7 +9,6 @@ import os
 from flask import Flask, Response, g, jsonify, request, redirect, render_template, url_for, send_file, send_from_directory
 
 from auth import AuthStore, configure_auth
-from avatars import GitHubProfiles
 from authorship import AuthorshipStore
 from export_package import build_export
 from gitstats import LANGUAGES, SyncError
@@ -86,7 +85,16 @@ def create_app(config=None, data=None, remote_url=None):
 
     def selected():
         with manager.lock:
-            repo = registry.repository(request.args.get("repo"))
+            repo_id = request.args.get("repo")
+            if getattr(g, "shared_view", False):
+                allowed = store.shared_repositories()
+                if repo_id not in allowed:
+                    raise RegistryError("Repositorio no disponible.", 404)
+                repo = registry.repository(repo_id)
+                if repo["slug"] != allowed[repo_id]:
+                    raise RegistryError("Repositorio no disponible.", 404)
+            else:
+                repo = registry.repository(repo_id)
             return repo, manager.job(repo)
 
     def json_body():
@@ -107,15 +115,6 @@ def create_app(config=None, data=None, remote_url=None):
     def author_label():
         return "Author" if english_interface() else "Autor"
 
-    def public_rows():
-        shared = store.shared_repositories()
-        return [row for repo in registry.repositories() if shared.get(repo["id"]) == repo["slug"]
-                and (row := GitHubProfiles.public_statistics(repo["slug"])) is not None]
-
-    @app.get("/api/shared-statistics")
-    def shared_stats():
-        return jsonify(repositories=public_rows() if store.access_mode() == "shared" else [])
-
     @app.route("/access", methods=("GET", "POST"))
     def access_settings():
         g.auth_form = True
@@ -124,6 +123,8 @@ def create_app(config=None, data=None, remote_url=None):
         if request.method == "POST":
             mode = request.form.get("mode")
             shared = set(request.form.getlist("shared"))
+            if shared and request.form.get("sharing_version") != "dashboard-v1":
+                return "", 400
             if mode not in ("protected", "shared", "open") or not shared <= {repo["id"] for repo in repos}:
                 return "", 400
             if mode == "open" and request.form.get("confirm_open") != "yes":
@@ -137,7 +138,10 @@ def create_app(config=None, data=None, remote_url=None):
     @app.get("/")
     def index():
         if getattr(g, "shared_view", False):
-            return render_template("shared.html", rows=public_rows(), en=request.args.get("lang") == "en")
+            if "repo" in request.args:
+                selected()
+            html = (Path(app.static_folder) / "index.html").read_text()
+            return Response(html.replace("<html ", "<html data-guest ", 1), mimetype="text/html")
         return send_from_directory(app.static_folder, "index.html")
 
     @app.get("/api/export")
@@ -153,6 +157,10 @@ def create_app(config=None, data=None, remote_url=None):
 
     @app.get("/api/repositories")
     def repositories():
+        if getattr(g, "shared_view", False):
+            allowed = store.shared_repositories()
+            return jsonify(repositories=[{"id": repo["id"], "slug": repo["slug"]}
+                           for repo in registry.repositories() if allowed.get(repo["id"]) == repo["slug"]])
         return jsonify(registry.listing())
 
     @app.post("/api/folders")
@@ -206,7 +214,10 @@ def create_app(config=None, data=None, remote_url=None):
     @app.get("/api/status")
     def status():
         _, job = selected()
-        return jsonify(job.status(manager.interval) | {"today": dt.datetime.now(zone).date().isoformat()})
+        state = job.status(manager.interval)
+        if getattr(g, "shared_view", False) and state["error"]:
+            state["error"] = "Error de sincronización"
+        return jsonify(state | {"today": dt.datetime.now(zone).date().isoformat()})
 
     @app.get("/api/data")
     def dashboard():
