@@ -1,6 +1,7 @@
 """Encryption and local key storage for the GitHub token registry."""
 from dataclasses import dataclass, field
 from hashlib import sha256
+import errno
 import hmac
 import json
 import os
@@ -28,8 +29,15 @@ CREATE TABLE IF NOT EXISTS token_key_resets (request TEXT PRIMARY KEY);
 
 
 class TokenUnavailable(RuntimeError):
-    def __init__(self, message=UNAVAILABLE):
+    def __init__(self, message=UNAVAILABLE, *, reason='estado incompatible'):
+        self.reason = reason
         super().__init__(message)
+
+
+def io_reason(stage, error):
+    code = errno.errorcode.get(error.errno)
+    allowed = {"EACCES", "EPERM", "EROFS", "ENOSPC", "ENOENT", "ENOTDIR", "ELOOP", "EIO", "EOPNOTSUPP"}
+    return f"{stage} ({code if code in allowed else 'error de almacenamiento'})"
 
 
 @dataclass(frozen=True)
@@ -55,35 +63,42 @@ class FileKeyStore:
             with os.fdopen(os.open(self.path, flags), "rb") as file:
                 details = os.fstat(file.fileno())
                 if not stat.S_ISREG(details.st_mode) or details.st_mode & 0o077:
-                    raise TokenUnavailable()
+                    raise TokenUnavailable(reason="tipo o permisos de clave no válidos")
                 record = KeyRecord(**json.loads(file.read(1024)))
                 if not re.fullmatch(r"[a-f0-9]{32}", record.installation):
-                    raise TokenUnavailable()
+                    raise TokenUnavailable(reason="clave inválida")
                 if not re.fullmatch(r"[A-Za-z0-9_-]{43}=", record.key):
-                    raise TokenUnavailable()
+                    raise TokenUnavailable(reason="clave inválida")
                 if not re.fullmatch(r"(?:[a-f0-9]{64})?", record.reset):
-                    raise TokenUnavailable()
+                    raise TokenUnavailable(reason="clave inválida")
                 Fernet(record.key.encode("ascii"))
                 return record
         except FileNotFoundError:
             return None
-        except (OSError, ValueError, TypeError):
-            raise TokenUnavailable() from None
+        except OSError as error:
+            raise TokenUnavailable(reason=io_reason("acceder o leer la clave", error)) from None
+        except (ValueError, TypeError):
+            raise TokenUnavailable(reason="clave inválida") from None
 
     def create(self, installation, reset=""):
         record = KeyRecord(installation, Fernet.generate_key().decode("ascii"), reset)
         try:
             # The directory must be mounted and provisioned by the administrator.
+            stage = "acceder al directorio"
             if self.path.parent.stat().st_mode & 0o077:
+                stage = "ajustar permisos del directorio"
                 self.path.parent.chmod(0o700)
+            stage = "crear o escribir la clave temporal"
             with tempfile.NamedTemporaryFile(mode="w", dir=self.path.parent, delete=False) as file:
                 try:
                     json.dump(vars(record), file)
                     file.flush()
                     os.fsync(file.fileno())
                     # Atomically publish without replacing a key created by another process.
+                    stage = "publicar la clave mediante enlace"
                     os.link(file.name, self.path)
                     if os.name == "posix":
+                        stage = "sincronizar el directorio"
                         directory = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
                         try:
                             os.fsync(directory)
@@ -96,22 +111,30 @@ class FileKeyStore:
             record = self.load()
             if record and (record.installation, record.reset) == (installation, reset):
                 return record
-        except OSError:
-            pass
-        raise TokenUnavailable()
+        except OSError as error:
+            raise TokenUnavailable(reason=io_reason(stage, error)) from None
+        raise TokenUnavailable(reason="conflicto al publicar la clave")
 
-    def reset_request(self):
+    def reset_request(self, *, diagnose=False):
         try:
             path = self.path.parent / RESET_FILE
             flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
             with os.fdopen(os.open(path, flags), "rb") as file:
                 if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
+                    if diagnose:
+                        raise TokenUnavailable(reason="reset inválido: tipo de archivo")
                     return None
                 content = file.read(128).strip()
-        except OSError:
+        except FileNotFoundError:
+            return None
+        except OSError as error:
+            if diagnose:
+                raise TokenUnavailable(reason=io_reason("leer solicitud de reset", error)) from None
             return None
         if re.fullmatch(rb"replace-lost-key:[A-Za-z0-9._-]{8,80}", content):
             return sha256(content).hexdigest()
+        if diagnose:
+            raise TokenUnavailable(reason="reset inválido: revisar formato documentado")
         return None
 
     def provisioned(self):
@@ -139,7 +162,7 @@ class TokenVault:
         installation, fingerprint = self.metadata(db)
         record = self.keys.load()
         if record and record.installation != installation:
-            raise TokenUnavailable()
+            raise TokenUnavailable(reason="clave de otra instalación")
         if fingerprint:
             if record and hmac.compare_digest(record.fingerprint, fingerprint):
                 if allow_reset and (request := self.keys.reset_request()):
@@ -166,10 +189,13 @@ class TokenVault:
         return cipher
 
     def replace_lost_key(self, db, installation, record):
-        request = self.keys.reset_request()
-        if (not request or (record and record.reset != request)
+        request = self.keys.reset_request(diagnose=True)
+        if not request:
+            reason = "clave incompatible" if record else "registro cifrado sin clave: comprobar montaje o restaurar copia"
+            raise TokenUnavailable(reason=reason)
+        if ((record and record.reset != request)
                 or db.execute("SELECT 1 FROM token_key_resets WHERE request=?", (request,)).fetchone()):
-            raise TokenUnavailable()
+            raise TokenUnavailable(reason="reset ya utilizado o incompatible con la clave presente")
         record = record or self.keys.create(installation, request)
         db.execute("INSERT INTO token_key_resets VALUES (?)", (request,))
         db.execute("UPDATE tokens SET secret=''")

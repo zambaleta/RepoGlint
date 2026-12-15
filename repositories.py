@@ -90,7 +90,8 @@ class RepositoryRegistry:
                                    (token_id, "GitHub existente", encrypt_token(cipher, token_id, secret)))
                     db.execute("INSERT INTO repositories (id, slug, token_id) VALUES ('legacy', ?, ?)",
                                (validate_slug(legacy_slug), token_id))
-        except TokenUnavailable:
+        except TokenUnavailable as error:
+            LOG.warning("Almacén de tokens al arrancar: %s.", error.reason)
             # Keep the existing registry readable. No plaintext fallback is allowed.
             pass
         self.clean_legacy_pages()

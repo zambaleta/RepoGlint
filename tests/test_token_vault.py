@@ -72,6 +72,61 @@ class TokenVaultTests(unittest.TestCase):
             self.assertFalse(any(value.encode() in path.read_bytes() for value in (PAT, SECOND_PAT)),
                              f"Legacy plaintext still present in {path.suffix}")
 
+    def test_failed_key_publication_preserves_legacy_registry(self):
+        self.seed_plaintext()
+        original = self.rows()
+
+        def reject_link(temporary, destination):
+            self.assertGreater(Path(temporary).stat().st_size, 0)
+            self.assertEqual(destination, self.key)
+            raise PermissionError(13, PAT, str(destination))
+
+        with patch("token_vault.os.link", side_effect=reject_link), self.assertLogs("gunicorn.error") as log:
+            self.registry()
+        self.assertEqual(log.records[0].getMessage(),
+                         "Almacén de tokens al arrancar: publicar la clave mediante enlace (EACCES).")
+        self.assertEqual(len(log.records), 1)
+        self.assertEqual(list(self.key.parent.iterdir()), [])
+        self.assertEqual(self.rows(), original)
+
+    def test_startup_diagnostics_are_specific_and_redacted(self):
+        self.seed_plaintext()
+        with patch("tempfile.NamedTemporaryFile", side_effect=PermissionError(13, PAT, str(self.key))):
+            with self.assertLogs("gunicorn.error", "WARNING") as blocked:
+                self.registry()
+        self.assertIn("crear o escribir la clave temporal (EACCES)", blocked.output[0])
+        with self.assertNoLogs("gunicorn.error", "WARNING"):
+            self.registry()
+        original = self.key.read_bytes()
+        self.key.unlink()
+        with self.assertLogs("gunicorn.error", "WARNING") as missing:
+            self.registry()
+        self.assertIn("registro cifrado sin clave", missing.output[0])
+        self.key.write_bytes(original.replace(b'"installation": "', b'"installation": "x'))
+        self.key.chmod(0o600)
+        with self.assertLogs("gunicorn.error", "WARNING") as invalid:
+            self.registry()
+        self.assertIn("clave inválida", invalid.output[0])
+        self.key.unlink()
+        FileKeyStore(self.key).create("0" * 32)
+        with self.assertLogs("gunicorn.error", "WARNING") as incompatible:
+            self.registry()
+        self.assertIn("otra instalación", incompatible.output[0])
+        self.key.unlink()
+        marker = self.key.parent / "reset-token-key"
+        marker.write_text(PAT)
+        with self.assertLogs("gunicorn.error", "WARNING") as reset:
+            self.registry()
+        self.assertIn("reset inválido", reset.output[0])
+        marker.write_text(MARKER)
+        with self.assertNoLogs("gunicorn.error", "WARNING"):
+            self.registry()
+        self.assertTrue(all(not secret for _, _, secret in self.rows()))
+        for capture in (blocked, missing, invalid, incompatible, reset):
+            self.assertEqual(len(capture.output), 1)
+            for sensitive in (PAT, SECOND_PAT, MARKER, str(self.key), "Existing", "keep-id"):
+                self.assertNotIn(sensitive, capture.output[0])
+
     def test_independent_installations_and_authenticated_record_binding(self):
         first = self.registry()
         first_id = first.save_token("One", PAT)
