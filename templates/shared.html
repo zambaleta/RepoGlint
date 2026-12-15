@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="{{ 'en' if en else 'es' }}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RepoGlint · {{ 'Shared statistics' if en else 'Estadísticas compartidas' }}</title>
+<link rel="stylesheet" href="/static/style.css">
+<main><header><strong>RepoGlint</strong> · <a href="?lang={{ 'es' if en else 'en' }}">{{ 'Español' if en else 'English' }}</a> ·
+<a href="/login">{{ 'Sign in to manage' if en else 'Iniciar sesión para gestionar' }}</a></header>
+<h1>{{ 'Shared statistics' if en else 'Estadísticas compartidas' }}</h1>
+{% for row in rows %}<section><h2>{{ row.repository }}</h2><dl>
+{% if row.commits_52_weeks is defined %}<dt>{{ 'Commits in the last 52 weeks' if en else 'Commits en las últimas 52 semanas' }}</dt><dd>{{ row.commits_52_weeks }}</dd>{% endif %}
+<dt>{{ 'Stars' if en else 'Estrellas' }}</dt><dd>{{ row.stargazers_count }}</dd>
+<dt>Forks</dt><dd>{{ row.forks_count }}</dd>
+<dt>{{ 'Open issues and pull requests' if en else 'Incidencias y pull requests abiertas' }}</dt><dd>{{ row.open_issues_count }}</dd>
+</dl></section>{% else %}<p>{{ 'No shared statistics available.' if en else 'No hay estadísticas compartidas disponibles.' }}</p>{% endfor %}
+</main></html>

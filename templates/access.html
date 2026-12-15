@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="{{ 'en' if en else 'es' }}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ 'Instance access' if en else 'Acceso a la instancia' }} · RepoGlint</title>
+<link rel="stylesheet" href="/static/style.css">
+<main><a href="/">RepoGlint</a> · <a href="?lang={{ 'es' if en else 'en' }}">{{ 'Español' if en else 'English' }}</a>
+<h1>{{ 'Instance access' if en else 'Acceso a la instancia' }}</h1>
+<p>{{ 'Cloudflare Access is an independent layer. These settings control access inside RepoGlint.' if en else 'Cloudflare Access es una capa independiente. Estos ajustes controlan el acceso dentro de RepoGlint.' }}</p>
+{% if request.args.get('saved') and not confirm %}<p role="status">{{ 'Settings saved.' if en else 'Ajustes guardados.' }}</p>{% endif %}
+<form method="post" class="manage-form">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+{% if confirm %}
+<h2>{{ 'Confirm open administration' if en else 'Confirmar la administración abierta' }}</h2>
+<p>{{ 'Anyone who can reach this instance will be able to view private repositories, change data and administer RepoGlint.' if en else 'Cualquier visitante con acceso a la instancia podrá ver repositorios privados, cambiar datos y administrar RepoGlint.' }}</p>
+<input type="hidden" name="mode" value="open">
+{% for id in shared %}<input type="hidden" name="shared" value="{{ id }}">{% endfor %}
+<button name="confirm_open" value="yes">{{ 'Allow anyone to administer' if en else 'Permitir que cualquiera administre' }}</button>
+<a href="?lang={{ 'en' if en else 'es' }}">{{ 'Cancel' if en else 'Cancelar' }}</a>
+{% else %}
+<label>{{ 'Access mode' if en else 'Modo de acceso' }}
+<select name="mode">
+{% for id,es,label in [('protected','Inicio de sesión para todo','Sign in for all access'),('shared','Estadísticas compartidas de solo lectura','Shared read-only statistics'),('open','Estadísticas y gestión sin login propio','Statistics and management without sign-in')] %}
+<option value="{{ id }}" {% if mode == id %}selected{% endif %}>{{ label if en else es }}</option>{% endfor %}
+</select></label>
+<fieldset><legend>{{ 'Repositories to share in read-only mode' if en else 'Repositorios que compartir en modo de solo lectura' }}</legend>
+<p>{{ 'Only repositories currently verified as public on GitHub appear. Guests see commit activity, stars, forks and open issues (including pull requests).' if en else 'Solo aparecen repositorios que GitHub confirma como públicos en ese momento. Los invitados ven actividad de commits, estrellas, forks e incidencias abiertas (incluidas las pull requests).' }}</p>
+{% for repo in repos %}<label><input type="checkbox" name="shared" value="{{ repo.id }}" {% if repo.id in shared %}checked{% endif %}> {{ repo.slug }}</label>{% endfor %}
+</fieldset><button>{{ 'Save' if en else 'Guardar' }}</button>
+{% endif %}</form></main></html>

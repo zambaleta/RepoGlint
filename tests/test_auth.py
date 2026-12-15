@@ -1,5 +1,6 @@
 """Authentication integration tests with isolated installation state."""
 from contextlib import contextmanager, closing
+import json
 import os
 from pathlib import Path
 import re
@@ -59,6 +60,84 @@ class AuthenticationTests(unittest.TestCase):
 
     def session_status(self, client):
         return client.get("/api/session", base_url=self.origin).status_code
+
+    def test_access_modes_permissions_visibility_and_restart(self):
+        app = self.legacy_app()
+        registry = app.extensions["repoglint_manager"].registry
+        token_id = registry.save_token("private-token-label", "synthetic_fixture_token")
+        public, private, unknown, unlisted = [registry.assign("fixture/" + name, token_id)
+                                              for name in ("public", "private", "unknown", "unlisted")]
+        admin, guest = app.test_client(), app.test_client()
+        self.assertEqual(guest.get("/").status_code, 302)
+        self.assertEqual(guest.get("/api/shared-statistics").status_code, 401)
+        self.sign_in(admin)
+        self.form(admin, "/access", mode="shared")
+        self.assertEqual(guest.get("/api/shared-statistics").json, {"repositories": []})
+        self.form(admin, "/access", mode="shared", shared=[public, private, unknown])
+        guest = self.app().test_client()
+        def github(host, path, headers):
+            self.assertNotIn("Authorization", headers)
+            if path == "/repos/fixture/public/stats/participation":
+                return "application/json", json.dumps({"all": [1] * 52}).encode()
+            slug = path.removeprefix("/repos/")
+            self.assertNotEqual(slug, "fixture/unlisted")
+            meta = dict(full_name=slug, private=False, visibility="public", stargazers_count=2,
+                        forks_count=3, open_issues_count=4, unused="private-field")
+            if slug.endswith("private"):
+                meta["private"] = True
+            elif slug.endswith("unknown"):
+                del meta["visibility"]
+            return "application/json", json.dumps(meta).encode()
+        with patch("avatars.GitHubProfiles.get", side_effect=github):
+            response = guest.get("/api/shared-statistics?repo=" + private)
+            self.assertEqual(response.json, {"repositories": [dict(repository="fixture/public", stargazers_count=2,
+                                                                    forks_count=3, open_issues_count=4, commits_52_weeks=52)]})
+            self.assertIn("no-store", response.headers["Cache-Control"])
+            self.assertIn(b"fixture/public", guest.get("/").data)
+        with patch("avatars.GitHubProfiles.get", side_effect=OSError):
+            self.assertEqual(guest.get("/api/shared-statistics").json, {"repositories": []})
+        for route in ("export", "session", "data", "repositories", "history", "tree", "ranking", "status",
+                      "authorship", "avatars/abc"):
+            self.assertEqual(guest.get("/api/" + route + "?repo=" + private).status_code, 401, route)
+        for route in ("folders", "refresh", "refresh/all", "tokens", "files", "repositories", "authorship"):
+            self.assertEqual(guest.post("/api/" + route, json={}).status_code, 401, route)
+        for route in ("/security", "/access", "/static/index.html"):
+            self.assertEqual(guest.get(route).status_code, 302)
+        self.assertEqual(self.form(admin, "/access", mode="open").status_code, 200)
+        self.assertEqual(guest.get("/api/repositories").status_code, 401)
+        self.assertEqual(admin.post("/access", data={"mode": "open", "confirm_open": "yes"}).status_code, 403)
+        self.assertEqual(self.form(admin, "/access", mode="open", confirm_open="yes").status_code, 303)
+        guest = self.app().test_client()
+        listing = guest.get("/api/repositories")
+        self.assertEqual(listing.status_code, 200)
+        self.assertNotIn(b"synthetic_fixture_token", listing.data)
+        csrf = guest.get("/api/session").json["csrf"]
+        headers = {"X-RepoGlint-CSRF": csrf, "X-RepoGlint-Action": "manage"}
+        self.assertEqual(guest.post("/api/folders", json={"name": "fixture"}).status_code, 403)
+        self.assertEqual(guest.post("/api/folders", json={"name": "fixture"},
+                                    headers=headers | {"Origin": "https://other.invalid"}).status_code, 403)
+        self.assertEqual(guest.post("/api/folders", json={"name": "fixture"}, headers=headers).status_code, 201)
+        self.assertEqual(guest.post("/access", data={"mode": "protected", "csrf": csrf}).status_code, 302)
+        self.form(admin, "/access", mode="protected")
+        self.assertEqual(guest.get("/api/repositories").status_code, 401)
+        self.assertEqual(self.sign_in(self.app().test_client()).status_code, 303)
+        with self.db() as db:
+            db.execute("UPDATE access_policy SET mode='invalid'")
+        self.assertEqual(guest.get("/api/repositories").status_code, 401)
+
+    def test_open_policy_cannot_bypass_setup_and_recovery_restores_login(self):
+        guest = self.app().test_client()
+        with self.db() as db:
+            db.execute("INSERT INTO access_policy VALUES (1, 'open')")
+        self.assertEqual(guest.get("/api/repositories").status_code, 401)
+        self.assertEqual(guest.get("/login").location, "/setup")
+        admin = self.legacy_app().test_client()
+        self.sign_in(admin)
+        self.form(admin, "/access", mode="open", confirm_open="yes")
+        (self.data / "auth-recovery-request").touch()
+        restored = self.app().test_client()
+        self.assertEqual(restored.get("/api/repositories").status_code, 401)
+        self.assertEqual(self.sign_in(restored).status_code, 303)
 
     def test_interrupted_migration_preserves_data_and_can_retry(self):
         self.legacy.write_text(OLD + "\n")

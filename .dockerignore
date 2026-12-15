@@ -14,6 +14,8 @@ secrets/
 !auth.py
 !templates/
 !templates/auth.html
+!templates/access.html
+!templates/shared.html
 !gitstats.py
 !avatars.py
 !authorship.py

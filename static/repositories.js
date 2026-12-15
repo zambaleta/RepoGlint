@@ -230,6 +230,12 @@ async function refreshRepositories(preferred) {
 }
 
 function showManagement(tab = "repos") {
+  if (!globalThis.repoGlintDemo && !$("access-settings")) {
+    const link = el("a", t("Acceso a la instancia"), "manage-download");
+    link.id = "access-settings";
+    link.href = "/access?lang=" + document.documentElement.lang;
+    $("export-zip").before(link);
+  }
   showManagementTab(tab);
   if (!$("manage-dialog").open) $("manage-dialog").showModal();
   refreshRepositories().catch(error => managementMessage(error.message, true));

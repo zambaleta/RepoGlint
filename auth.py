@@ -26,6 +26,10 @@ ATTEMPT_LIMIT = 12
 PASSWORD_HASHER = PasswordHasher.from_parameters(profiles.RFC_9106_LOW_MEMORY)
 HEX_TOKEN = re.compile(r"[0-9a-f]{64}")
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS access_policy (
+    id INTEGER PRIMARY KEY CHECK (id = 1), mode TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS shared_repositories (id TEXT PRIMARY KEY, slug TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS account (
     id INTEGER PRIMARY KEY CHECK (id = 1), password_hash TEXT NOT NULL
 );
@@ -68,6 +72,8 @@ class AuthStore:
                 db.execute("INSERT OR IGNORE INTO auth_meta VALUES (1, ?)", (secrets.token_hex(32),))
                 self.csrf_key = db.execute("SELECT csrf_key FROM auth_meta WHERE id=1").fetchone()[0]
                 if self.account(db) is None:
+                    db.execute("DELETE FROM access_policy")
+                    db.execute("DELETE FROM shared_repositories")
                     password = legacy_password
                     if password is None and legacy_file is not None:
                         try:
@@ -83,6 +89,7 @@ class AuthStore:
                 recovery_request = data / "auth-recovery-request"
                 issue_recovery = recovery_request.is_file() and self.account(db) is not None
                 if issue_recovery:
+                    db.execute("DELETE FROM access_policy")
                     self.issue_code(db, "recover")
             if issue_recovery:
                 recovery_request.unlink(missing_ok=True)
@@ -114,6 +121,21 @@ class AuthStore:
     def configured(self):
         with closing(self.connect()) as db:
             return self.account(db) is not None
+
+    def access_mode(self):
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT mode FROM access_policy WHERE id=1 AND EXISTS (SELECT 1 FROM account)").fetchone()
+            return row[0] if row and row[0] in ("shared", "open") else "protected"
+
+    def shared_repositories(self):
+        with closing(self.connect()) as db:
+            return dict(db.execute("SELECT id, slug FROM shared_repositories"))
+
+    def set_access(self, mode, shared):
+        with self.transaction() as db:
+            db.execute("INSERT OR REPLACE INTO access_policy VALUES (1, ?)", (mode,))
+            db.execute("DELETE FROM shared_repositories")
+            db.executemany("INSERT INTO shared_repositories VALUES (?, ?)", shared.items())
 
     def reserve_attempt(self, scope):
         now = int(time.time())
@@ -309,10 +331,24 @@ def configure_auth(app, store, username, mode):
         token = request.cookies.get(cookie, "")
         key = store.session(token)
         if key is None:
-            if request.path.startswith("/api/"):
+            access = store.access_mode()
+            if access == "shared" and endpoint in ("index", "shared_stats") and request.method in ("GET", "HEAD"):
+                g.shared_view = True
+                return None
+            if access == "open" and endpoint not in ("access_settings", "security", "logout", "revoke_sessions"):
+                # Bind anonymous writes to a per-browser cookie and the usual origin/action checks.
+                guest_cookie = prefix + "repoglint-visitor"
+                visitor = request.cookies.get(guest_cookie, "")
+                if not HEX_TOKEN.fullmatch(visitor):
+                    visitor = secrets.token_hex(32)
+                    g.new_visitor = visitor
+                g.csrf = csrf_token("visitor:" + visitor)
+            elif request.path.startswith("/api/"):
                 return jsonify(error="La sesión ha caducado. Vuelve a iniciar sesión."), 401
-            return redirect(url_for("login"))
-        g.session_key, g.csrf = key, csrf_token(token)
+            else:
+                return redirect(url_for("login", **({"next": "access"} if endpoint == "access_settings" else {})))
+        else:
+            g.session_key, g.csrf = key, csrf_token(token)
         if unsafe:
             if request.path.startswith("/api/"):
                 supplied = request.headers.get("X-RepoGlint-CSRF")
@@ -325,10 +361,16 @@ def configure_auth(app, store, username, mode):
                 expected = {"refresh": "sync", "refresh_all": "sync", "file_ranking": "query"}.get(endpoint, "manage")
                 if request.headers.get("X-RepoGlint-Action") != expected:
                     return jsonify(error="Solicitud no válida."), 403
-        if endpoint in ("index", "security", "session_activity") or unsafe:
+        if key is not None and (endpoint in ("index", "security", "session_activity") or unsafe):
             if store.session(token, touch=True) is None:
                 return jsonify(error="La sesión ha caducado. Vuelve a iniciar sesión."), 401
         return None
+
+    @app.after_request
+    def visitor_cookie(response):
+        if getattr(g, "new_visitor", None):
+            response.set_cookie(prefix + "repoglint-visitor", g.new_visitor, **cookie_options)
+        return response
 
     def form_page(page, error="", status=200, retry=None):
         g.auth_form = True
@@ -383,7 +425,7 @@ def configure_auth(app, store, username, mode):
             return retry_page("login", error)
         if token is None:
             return form_page("login", "Usuario o contraseña incorrectos.", 401)
-        response = redirect(url_for("index"), 303)
+        response = redirect(url_for("access_settings" if request.args.get("next") == "access" else "index"), 303)
         response.set_cookie(cookie, token, max_age=30 * DAY if remembered else None, **cookie_options)
         response.delete_cookie(challenge_cookie, **cookie_options)
         return response

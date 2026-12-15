@@ -1,6 +1,7 @@
 "use strict";
 
 const english = Object.freeze({
+  "Acceso a la instancia": "Instance access",
   "RepoGlint · Actividad del repositorio": "RepoGlint · Repository activity",
   "Inicio de RepoGlint": "RepoGlint home",
   "Repositorios": "Repositories",

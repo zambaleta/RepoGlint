@@ -6,9 +6,10 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import os
 
-from flask import Flask, Response, g, jsonify, request, send_file, send_from_directory
+from flask import Flask, Response, g, jsonify, request, redirect, render_template, url_for, send_file, send_from_directory
 
 from auth import AuthStore, configure_auth
+from avatars import GitHubProfiles
 from authorship import AuthorshipStore
 from export_package import build_export
 from gitstats import LANGUAGES, SyncError
@@ -106,8 +107,37 @@ def create_app(config=None, data=None, remote_url=None):
     def author_label():
         return "Author" if english_interface() else "Autor"
 
+    def public_rows():
+        shared = store.shared_repositories()
+        return [row for repo in registry.repositories() if shared.get(repo["id"]) == repo["slug"]
+                and (row := GitHubProfiles.public_statistics(repo["slug"])) is not None]
+
+    @app.get("/api/shared-statistics")
+    def shared_stats():
+        return jsonify(repositories=public_rows() if store.access_mode() == "shared" else [])
+
+    @app.route("/access", methods=("GET", "POST"))
+    def access_settings():
+        g.auth_form = True
+        en = request.args.get("lang") == "en"
+        repos = registry.repositories()
+        if request.method == "POST":
+            mode = request.form.get("mode")
+            shared = set(request.form.getlist("shared"))
+            if mode not in ("protected", "shared", "open") or not shared <= {repo["id"] for repo in repos}:
+                return "", 400
+            if mode == "open" and request.form.get("confirm_open") != "yes":
+                return render_template("access.html", en=en, mode=mode, shared=shared, repos=repos,
+                                       csrf=g.csrf, confirm=True), 200
+            store.set_access(mode, {repo["id"]: repo["slug"] for repo in repos if repo["id"] in shared})
+            return redirect(url_for("access_settings", lang="en" if en else "es", saved=1), 303)
+        return render_template("access.html", en=en, mode=store.access_mode(), shared=store.shared_repositories(),
+                               repos=repos, csrf=g.csrf)
+
     @app.get("/")
     def index():
+        if getattr(g, "shared_view", False):
+            return render_template("shared.html", rows=public_rows(), en=request.args.get("lang") == "en")
         return send_from_directory(app.static_folder, "index.html")
 
     @app.get("/api/export")

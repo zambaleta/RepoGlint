@@ -99,6 +99,32 @@ class GitHubProfiles:
             login = None
         return author["id"], login
 
+    @classmethod
+    def public_statistics(cls, slug):
+        """Read only current anonymous GitHub data, including explicit visibility."""
+        try:
+            result = cls.get("api.github.com", f"/repos/{slug}", {"Accept": "application/vnd.github+json"})
+            data = json.loads(result[1]) if result else None
+            if (not isinstance(data, dict) or data.get("private") is not False or data.get("visibility") != "public"
+                    or not isinstance(data.get("full_name"), str) or data["full_name"].casefold() != slug.casefold()):
+                return None
+            fields = ("stargazers_count", "forks_count", "open_issues_count")
+            if not all(type(data.get(field)) is int and data[field] >= 0 for field in fields):
+                return None
+            row = {"repository": slug, **{field: data[field] for field in fields}}
+            activity = cls.get("api.github.com", f"/repos/{slug}/stats/participation",
+                               {"Accept": "application/vnd.github+json"})
+            if not activity:
+                return None
+            activity = json.loads(activity[1])
+            weeks = activity.get("all") if isinstance(activity, dict) else None
+            if isinstance(weeks, list) and len(weeks) == 52 and all(type(n) is int and n >= 0 for n in weeks):
+                row["commits_52_weeks"] = sum(weeks)
+            return row
+        except (AvatarUnavailable, HTTPException, OSError, ValueError):
+            pass
+        return None
+
     def repository_created(self):
         token = self.token()
         headers = {"Accept": "application/vnd.github+json"}

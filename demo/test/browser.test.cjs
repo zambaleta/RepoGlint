@@ -342,6 +342,29 @@ test("Flask retains authentication, full management and clean ZIP", async () => 
       await page.locator("#folder-save").click();
       await page.waitForFunction(() => [...document.querySelector("#repo-form select[name=folder]").options]
         .some(option => option.value === "Authentication test folder"));
+      await page.getByRole("link", {name: "Instance access"}).click();
+      await page.getByLabel("Access mode").selectOption("shared");
+      await page.getByRole("button", {name: "Save"}).click();
+      await page.getByText("Settings saved.").waitFor();
+      const visitor = await browser.newContext();
+      try {
+        const shared = await visitor.newPage();
+        await shared.goto(flaskUrl + "/?lang=en");
+        await shared.getByRole("heading", {name: "Shared statistics"}).waitFor();
+        await shared.getByText("No shared statistics available.").waitFor();
+        await page.getByLabel("Access mode").selectOption("open");
+        await page.getByRole("button", {name: "Save"}).click();
+        await page.getByRole("button", {name: "Allow anyone to administer"}).click();
+        await shared.reload();
+        await shared.locator("#manage-open").click();
+        await shared.locator("#manage-dialog[open]").waitFor();
+        await page.getByLabel("Access mode").selectOption("protected");
+        await page.getByRole("button", {name: "Save"}).click();
+        await shared.reload();
+        await shared.waitForURL("**/login");
+      } finally { await visitor.close(); }
+      await page.goto(flaskUrl);
+      await page.locator("#manage-open").click();
       await page.locator("#tab-tokens").click();
       await page.locator("input[type=password]").waitFor();
       const zip = await page.request.get(flaskUrl + "/api/export");

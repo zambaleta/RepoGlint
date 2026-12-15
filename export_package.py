@@ -13,7 +13,7 @@ PACKAGE_FILES = (
     "README.md", "LICENSE", "static/index.html", "static/style.css", "static/logo.svg",
     "static/i18n.js", "static/dashboard.js",
     "static/repositories.js", "static/repo_details.js", "static/authorship.js", "static/auth.js",
-    "templates/auth.html",
+    "templates/auth.html", "templates/access.html", "templates/shared.html",
 )
 
 PORTS_BLOCK = re.compile(rb'(?m)^(    ports:\r?\n)((?:      [^\r\n]+\r?\n)+)')
