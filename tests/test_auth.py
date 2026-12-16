@@ -46,7 +46,7 @@ class AuthenticationTests(unittest.TestCase):
         return self.app()
 
     def form(self, client, path, **fields):
-        response = client.get(path, base_url=self.origin)
+        response = client.get(path, base_url=self.origin, headers={"X-RepoGlint-Panel": "sharing"} if path == "/access" else {})
         csrf = CSRF.search(response.data)[1].decode()
         return client.post(path, base_url=self.origin, headers={"Origin": self.origin}, data={"csrf": csrf, **fields})
 

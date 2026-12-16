@@ -1,41 +1,61 @@
-![RepoGlint logo](static/logo.svg)
-
 # RepoGlint
 
+![RepoGlint logo](static/logo.svg)
+
+![AI-assisted](https://img.shields.io/badge/AI-assisted-blue)
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 [![Docker workflow](https://github.com/zambaleta/RepoGlint/actions/workflows/docker.yaml/badge.svg?branch=main)](https://github.com/zambaleta/RepoGlint/actions/workflows/docker.yaml)
-[![Docker stable: v1.0.0](https://img.shields.io/badge/Docker-v1.0.0-2496ED?logo=docker&logoColor=white)](https://github.com/zambaleta/RepoGlint/pkgs/container/repoglint?tag=v1.0.0)
 
-RepoGlint is a self-hosted dashboard for exploring activity across public and private GitHub repositories. It synchronizes branches into local Git mirrors and indexes their history in SQLite.
+RepoGlint turns Git history into a self-hosted dashboard for public and private GitHub repositories. Pick a branch, compare contributors over time, or find the files behind a spike in changed lines. Git mirrors and the SQLite index live on your Docker host.
 
-**[Try the live demo](https://zambaleta.github.io/RepoGlint/)** with fictional data. No installation or GitHub token required.
+**[Explore the live demo](https://zambaleta.github.io/RepoGlint/)** with fictional repositories and commits. You can try the filters, charts and file tree without installing anything or connecting GitHub.
 
-## Features
+## What you can explore
 
-- Manage multiple repositories, organize them into folders, and assign saved GitHub tokens to private repositories.
-- Filter commits and line changes by branch, author, date range, and file language. Explore daily charts, a contribution calendar, and weekly activity by hour.
-- Inspect commit history, browse or search the file tree, and rank files by churn or commit count. Open commits and files on GitHub.
-- Compare contributors across branches and combine Git author aliases under a single display identity. RepoGlint uses a repository's `.mailmap` when available and can cache GitHub avatars.
-- Synchronize automatically or refresh one or all repositories from the dashboard. The interface is available in English and Spanish.
-- Download a clean source ZIP from **Manage** to install a fresh copy or share the application.
+- **Activity:** filter by branch, author, date or file language. Inspect the contribution calendar and activity by day or hour.
+- **Files and commits:** rank files by churn (lines added plus lines deleted), browse the tree and follow a change back to GitHub.
+- **Contributors:** compare activity across branches and group author aliases. RepoGlint respects a repository’s `.mailmap` when available.
+- **Repositories:** organize projects into folders, sync automatically or on demand, and work in English or Spanish.
 
-Code churn counts added plus deleted lines. It measures the amount of recorded change in Git history.
+## Docker quick start (stable v1.0.0)
 
-## Requirements
+Use Docker Compose v2 with support for `!reset`, Git, OpenSSL and a POSIX shell. For host-only HTTP access, use Docker Engine 28 or later (or Docker Desktop with an equivalent engine). Start in a new directory as the non-root user who will own the data:
+
+```sh
+git clone --branch v1.0.0 --depth 1 https://github.com/zambaleta/RepoGlint.git
+cd RepoGlint
+(
+  set -euC
+  umask 077
+  mkdir -p data private
+  cp config.example.json private/config.json
+  openssl rand -hex 24 > private/dashboard-password
+  printf 'REPOGLINT_UID=%s\nREPOGLINT_GID=%s\nREPOGLINT_IMAGE_TAG=v1.0.0\n' "$(id -u)" "$(id -g)" > .env
+  docker compose -f docker-compose.yaml -f docker-compose.ghcr.yaml up -d
+)
+```
+
+Open <http://127.0.0.1:8088> on the Docker host. Use the username in `private/config.json` and read the generated password from `private/dashboard-password`. In **Manage**, add a repository as `owner/repository`. After the first sync, select a branch to explore its history.
+
+**Choose the right guide.** Stable `v1.0.0` uses HTTP Basic authentication and stores saved GitHub tokens in the local SQLite registry. Restrict access to the database and its backups. Use a trusted HTTPS reverse proxy before accessing it from another device. See the [versioned stable guide](https://github.com/zambaleta/RepoGlint/blob/v1.0.0/README.md).
+
+The **development image** adds browser sessions and recovery codes, encrypted token storage, and opt-in guest dashboards for selected repositories. The deployment and recovery reference below covers this version. [HTTPS setup](#https-for-lan-and-nas-access) · [Private repositories](#use-repoglint) · [Account recovery](#first-sign-in-and-password-recovery) · [Token key backup and restore](#back-up-or-recover-the-github-token-key)
+
+## Development deployment requirements
 
 - Docker Engine or Docker Desktop and Docker Compose v2. The published image supports Linux on AMD64 and ARM64.
 - Storage on the Docker host's local filesystem for Git mirrors and SQLite databases, and outbound HTTPS access to GHCR and GitHub.
 - A GitHub token only for repositories that require authentication. Use a fine-grained personal access token limited to the intended repositories, with read access to Contents and Metadata.
 
-## Install with Docker Compose
+## Install the development image
 
-Use the public image `ghcr.io/zambaleta/repoglint:latest` for a stable installation. You can pull it without signing in to GitHub. For access from the Docker host itself, save the following as `compose.yaml` in your project folder. For access from a NAS or another device, use the [HTTPS setup](#https-for-lan-and-nas-access) instead.
+The development image is published to GHCR for AMD64 and ARM64. For access from the Docker host itself, save the following as `compose.yaml` in your project folder. For access from a NAS or another device, use the [HTTPS setup](#https-for-lan-and-nas-access) instead.
 
 ```yaml
 name: repoglint
 services:
   repoglint:
-    image: "ghcr.io/zambaleta/repoglint:${REPOGLINT_IMAGE_TAG:-latest}"
+    image: "ghcr.io/zambaleta/repoglint:${REPOGLINT_IMAGE_TAG:-dev}"
     user: "${REPOGLINT_UID:-1000}:${REPOGLINT_GID:-1000}"
     restart: unless-stopped
     environment:
@@ -103,8 +123,8 @@ Open <http://127.0.0.1:8088> on the Docker host. For a fresh installation, follo
 
 ### First sign-in and password recovery
 
-- **New installation.** Open RepoGlint. Read `data/auth-codes/setup-code` in the Docker host's file manager or in **Files** on UGOS. Paste the code into the setup page and choose a password with at least 12 characters. Spaces and passphrases are accepted. A password manager can fill in or save the password. The code expires after one hour. If it expires before setup is complete, restart the service to issue a fresh code.
-- **Forgotten password.** Create an empty file named `auth-recovery-request` in the host's `data/` directory, with no file extension. In UGOS, use **Files** to create or upload the empty file, then restart RepoGlint from **Docker → Project**. Open **Forgot your password?** in RepoGlint and paste the code from `data/auth-codes/recovery-code`. Set a new password. The code expires after one hour and can only be used once. Generate another request if it expires. The service removes the request when it issues a code and removes the code file after successful use when the data permissions allow it.
+- **New installation.** Open RepoGlint. Read `data/auth-codes/setup-code` in the Docker host's file manager. Paste the code into the setup page and choose a password with at least 12 characters. Spaces and passphrases are accepted. A password manager can fill in or save the password. The code expires after one hour. If it expires before setup is complete, restart the service to issue a fresh code.
+- **Forgotten password.** Create an empty file named `auth-recovery-request` in the host's `data/` directory, with no file extension. Restart RepoGlint after creating the file. Open **Forgot your password?** in RepoGlint and paste the code from `data/auth-codes/recovery-code`. Set a new password. The code expires after one hour and can only be used once. Generate another request if it expires. The service removes the request when it issues a code and removes the code file after successful use when the data permissions allow it.
 - **Sessions.** Under **Security**, change your password, sign out of the current session or revoke all sessions. The default session expires after 30 minutes of inactivity or 8 hours from sign-in. **Remember me** allows 7 days of inactivity and at most 30 days from sign-in. A password change or recovery revokes all sessions.
 
 Retrieve each code directly from the trusted host or NAS share. Use HTTPS for setup or recovery from another device. Keep `data/auth-codes/` out of shared copies and backups. Only the administrator and the RepoGlint process should have access to the request file or code directory.
@@ -117,9 +137,10 @@ Caddy issues and renews a certificate for your NAS or Docker host from a private
 
 1. Put [docker-compose.https.yaml](docker-compose.https.yaml) beside your `data/`, `private/` and `secrets/` directories. For a new installation, first follow [Prepare local files](#prepare-local-files).
 2. Create a sibling directory called `caddy-state/`. Give the configured `REPOGLINT_UID` and `REPOGLINT_GID` write access and restrict other users' access. On Linux, if your user owns the project and runs the containers, use `mkdir -m 700 caddy-state`.
-3. Set both variables below in `.env` or the Docker project manager. Replace the example with the host's actual LAN IPv4 address. If you have a LAN DNS name, you can use it for `REPOGLINT_HTTPS_HOST` and keep the IPv4 address in `REPOGLINT_HTTPS_BIND`. Keep the IP stable, for example with a DHCP reservation. The optional `REPOGLINT_HTTPS_PORT` defaults to `8443`. Use a free port and keep the server off Internet port forwarding.
+3. Set the variables below in `.env` or the Docker project manager. Replace the example with the host's actual LAN IPv4 address. If you have a LAN DNS name, you can use it for `REPOGLINT_HTTPS_HOST` and keep the IPv4 address in `REPOGLINT_HTTPS_BIND`. Keep the IP stable, for example with a DHCP reservation. The optional `REPOGLINT_HTTPS_PORT` defaults to `8443`. Use a free port and keep the server off Internet port forwarding.
 
    ```dotenv
+   REPOGLINT_IMAGE=ghcr.io/zambaleta/repoglint:dev
    REPOGLINT_HTTPS_HOST=192.0.2.10
    REPOGLINT_HTTPS_BIND=192.0.2.10
    ```
@@ -135,11 +156,7 @@ Copy only `root.crt` from the NAS file manager, the Docker host or your administ
 
 On Windows, import `root.crt` into **Trusted Root Certification Authorities** for your user. On macOS, import it into Keychain Access and set it to be trusted for SSL. On Debian or Ubuntu, an administrator can put the certificate in `/usr/local/share/ca-certificates/` with a `.crt` suffix and run `sudo update-ca-certificates`. In Firefox, if it does not pick up your system's trust store, use **Settings → Privacy & Security → Certificates → View Certificates → Authorities → Import** and enable trust for websites. Follow the platform's root CA import procedure on mobile devices. If a browser still reports a certificate error, check the exact host name, the CA and the device's clock before signing in. [Caddy and local CA trust](https://caddyserver.com/docs/automatic-https#local-https)
 
-#### UGREEN NAS with UGOS Pro
-
-1. In **Files**, put the HTTPS Compose file in the existing RepoGlint project folder and create the restricted `caddy-state/` and `secrets/` directories alongside `data/` and `private/`. Keep the same UID and GID as the existing project. For a new installation, create `private/config.json` as described above.
-2. In **Docker → Project**, edit the existing project or create a new one with that folder as its project path. Import or paste `docker-compose.https.yaml`. Set the host and bind variables in a project `.env` or in the project editor. If the editor does not load `.env`, replace those variable references with the chosen IP or name directly in the imported project definition.
-3. Apply the configuration. In Docker, verify that only Caddy has a published port and that the old dashboard port is gone. In **Files**, copy the public `root.crt` to your client, trust it as described above and open the HTTPS URL. The setup uses the graphical interface throughout. [UGREEN Docker Project example](https://support.ugnas.com/detail/article/en-US/622)
+For graphical Compose managers, import the HTTPS configuration into the existing project, preserving its data paths, UID and GID. Set the host and bind variables in the project editor if it does not load `.env`. After applying it, verify that only Caddy publishes a port.
 
 #### External reverse proxy
 
@@ -151,19 +168,19 @@ Tailscale is optional. If the Tailscale IP is assigned to the Docker host itself
 
 | Tag | Use |
 | --- | --- |
-| `latest` | Follows the newest published stable version and is the default in the Compose example. |
+| `latest` | Follows the newest published stable version (currently `v1.0.0`). |
 | `v1.0.0` and other `vX.Y.Z` tags | Select a specific stable version. |
 | `dev` | Follows the most recent manually published development build from `main`. Use it for testing. |
 
-Set `REPOGLINT_IMAGE_TAG=v1.0.0` in `.env` to select that version. See the [GHCR package](https://github.com/zambaleta/RepoGlint/pkgs/container/repoglint) for the available tags.
+Use the Compose files and setup instructions that match the selected version. See the [GHCR package](https://github.com/zambaleta/RepoGlint/pkgs/container/repoglint) for the available tags.
 
 ### Update without losing data
 
 Keep the same project folder, `.env`, and bind mounts. If you use a numbered tag, set the desired version in `.env` before pulling. Pull the image first, stop RepoGlint, and back up `data/` and `private/` while the service is stopped.
 
-On the first upgrade from HTTP Basic, leave `private/dashboard-password` in place while starting the updated service. Sign in with the same username and password, then visit **Security** to confirm the migration. Once you have verified the login and backed up `data/auth.sqlite3`, remove `private/dashboard-password` from the host or from **Files** in UGOS. RepoGlint leaves the read-only configuration mount intact and stops reading the old file after importing it. Keep earlier backups containing the old password private. If you restore an older authentication database, sign in and revoke all sessions to invalidate any session records restored from that backup. Rolling back to a version that uses HTTP Basic requires the old password file or a newly configured password for that version.
+On the first upgrade from HTTP Basic, leave `private/dashboard-password` in place while starting the updated service. Sign in with the same username and password, then visit **Security** to confirm the migration. Once you have verified the login and backed up `data/auth.sqlite3`, remove `private/dashboard-password` from the host. RepoGlint leaves the read-only configuration mount intact and stops reading the old file after importing it. Keep earlier backups containing the old password private. If you restore an older authentication database, sign in and revoke all sessions to invalidate any session records restored from that backup. Rolling back to a version that uses HTTP Basic requires the old password file or a newly configured password for that version.
 
-On the first upgrade to token encryption, create `secrets/` and update the Compose definition to mount it at `/run/repoglint-secrets`. Keep the existing `data/` and `private/` mounts. After startup, check **Manage → GitHub tokens** and synchronize a repository that uses an existing PAT. RepoGlint generates the key when it first needs to encrypt a PAT. After verifying the migration, back up the key. If your installation still has the legacy `private/github-token` file, remove it from the host after verifying that its repository synchronizes.
+On the first upgrade to token encryption, create `secrets/` and update the Compose definition to mount it at `/run/repoglint-secrets`. Keep the existing `data/` and `private/` mounts. After startup, check **Settings → GitHub tokens** and synchronize a repository that uses an existing PAT. RepoGlint generates the key when it first needs to encrypt a PAT. After verifying the migration, back up the key. If your installation still has the legacy `private/github-token` file, remove it from the host after verifying that its repository synchronizes.
 
 ```sh
 docker compose pull repoglint
@@ -192,7 +209,7 @@ To update a source installation, stop the service and back up `data/` and `priva
 
 ### Back up or recover the GitHub token key
 
-**Back up.** Stop RepoGlint in **Docker → Project** on UGOS. Copy `data/` and `private/` with **Files** to a restricted backup, omitting temporary authentication codes. Keep any SQLite companion files with their database. From `secrets/`, copy only `github-token.key` to a separate protected location, such as an encrypted backup or removable drive. Record which installation and data backup it belongs to. Keep the key's access limited to the configured container account and your NAS administrator. Older backups and snapshots can still contain plaintext PATs. The migration scrubs SQLite's active registry and retries cleanup on a later startup if disk space or another connection prevents completion. It cannot scrub older copies or guarantee physical erasure on an SSD. Revoke PATs in GitHub if an older copy may have been exposed.
+**Back up.** Stop RepoGlint. Copy `data/` and `private/` to a restricted backup, omitting temporary authentication codes. Keep any SQLite companion files with their database. From `secrets/`, copy only `github-token.key` to a separate protected location, such as an encrypted backup or removable drive. Record which installation and data backup it belongs to. Keep the key's access limited to the configured container account and your NAS administrator. Older backups and snapshots can still contain plaintext PATs. The migration scrubs SQLite's active registry and retries cleanup on a later startup if disk space or another connection prevents completion. It cannot scrub older copies or guarantee physical erasure on an SSD. Revoke PATs in GitHub if an older copy may have been exposed.
 
 **Restore a matching key.** Stop the project. Remove any `reset-token-key` request from the active `secrets/` directory before restoring an earlier database. Use **Files** to restore the matching data backup to the original `data/` path if needed, and restore the intact `github-token.key` to the mounted `secrets/` directory. Preserve its owner and restrictive permissions. Start the project and verify a sync that uses a PAT. When the key is missing, invalid or belongs to a different installation, the dashboard still shows cached statistics and public repositories without PATs can sync. RepoGlint leaves existing encrypted PATs intact.
 
@@ -200,12 +217,22 @@ To update a source installation, stop the service and back up `data/` and `priva
 
 ## Use RepoGlint
 
-1. Open **Manage** and add a repository as `owner/repository`. For a private repository, save a token in **GitHub tokens**, then select it when adding or editing the repository.
+1. Open **Settings** and add a repository as `owner/repository`. For a private repository, save a token in **GitHub tokens**, then select it when adding or editing the repository.
 2. Select a repository from the top bar and let the initial sync finish. Larger histories take longer to index.
 3. Choose a branch and filter by date, author, or language. Open the file tree or a commit from the dashboard to inspect details on GitHub.
-4. Use **Author identities** in **Manage** to group aliases or choose a display name and avatar. Use the sync controls to fetch new activity on demand.
+4. Use **Author identities** in **Settings** to group aliases or choose a display name and avatar. Use the sync controls to fetch new activity on demand.
 
 Removing a repository from RepoGlint deletes its local mirror and indexed statistics. The repository on GitHub is kept.
+
+### Sharing and access modes
+
+In **Settings → Sharing**, choose who can use the instance:
+
+- **Sign in for all access** is the default for new and upgraded installations.
+- **Shared read-only statistics** gives guests the complete dashboard and filters for each selected repository, **including private ones**. On upgrade from the older sharing summary, review and save a fresh selection. Clearing a repository and saving revokes subsequent guest reads.
+- **Statistics and management without sign-in** lets anyone who can reach the instance see private repositories and administer RepoGlint. Enabling it requires a second confirmation. Account security and access settings still require the administrator password.
+
+An authenticating proxy can also limit who reaches the service. The policy persists in the data volume. To restore protected mode from the host, create an empty `data/auth-recovery-request` and restart RepoGlint. This also issues a private [password recovery code](#first-sign-in-and-password-recovery).
 
 ## Privacy and data
 
@@ -217,15 +244,3 @@ Removing a repository from RepoGlint deletes its local mirror and indexed statis
 ## License
 
 RepoGlint is licensed under the GNU Affero General Public License v3.0 only (`AGPL-3.0-only`). See [LICENSE](LICENSE). Third-party packages retain their own licenses. When operating a modified version over a network, offer its corresponding source to the users who interact with it, as required by section 13.
-
-RepoGlint was developed with the assistance of AI.
-
-### Acceso a la instancia
-
-En **Ajustes → Seguridad → Acceso a la instancia**, el administrador puede elegir:
-
-- **Inicio de sesión para todo** es el valor inicial y el de las instalaciones anteriores.
-- **Compartir** permite a los invitados consultar el panel completo de estadísticas locales y sus filtros para los repositorios elegidos, incluidos los privados. En Ajustes → Compartir, revisa y guarda la selección. La actualización parte de una selección vacía para el nuevo panel. Quitar un repositorio y guardar revoca las lecturas posteriores.
-- **Estadísticas y gestión sin login propio** permite a cualquier visitante con acceso a la instancia consultar repositorios privados y administrarlos. Requiere una segunda confirmación. Las credenciales de la cuenta se conservan. La seguridad de la cuenta y este ajuste siguen requiriendo la contraseña.
-
-Cloudflare Access controla por separado quién puede llegar a la instancia. La política de RepoGlint se conserva en el volumen de datos. Para forzar el modo protegido desde el despliegue, crea el archivo vacío `auth-recovery-request` en ese volumen y reinicia RepoGlint. El procedimiento de recuperación de contraseña existente también genera un código privado de recuperación.

@@ -342,7 +342,10 @@ test("Flask retains authentication, full management and clean ZIP", async () => 
       await page.locator("#folder-save").click();
       await page.waitForFunction(() => [...document.querySelector("#repo-form select[name=folder]").options]
         .some(option => option.value === "Authentication test folder"));
-      await page.getByRole("button", {name: "Sharing"}).click();
+      await page.goto(flaskUrl + "/access");
+      await page.waitForURL("**/#sharing");
+      await page.locator("#manage-dialog[open] .sharing-form").waitFor();
+      assert.equal(await page.locator("#access-settings + #security-link").count(), 1);
       await page.getByLabel("Access mode").selectOption("shared");
       await page.getByRole("button", {name: "Save"}).click();
       await page.getByText("Settings saved.").waitFor();

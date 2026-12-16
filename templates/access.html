@@ -1,11 +1,4 @@
-<!doctype html>
-<html lang="{{ 'en' if en else 'es' }}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{ 'Instance access' if en else 'Acceso a la instancia' }} · RepoGlint</title>
-<link rel="stylesheet" href="/static/style.css">
-<main><a href="/">RepoGlint</a> · <a href="?lang={{ 'es' if en else 'en' }}">{{ 'Español' if en else 'English' }}</a>
-<h1>{{ 'Instance access' if en else 'Acceso a la instancia' }}</h1>
 <section id="sharing-content">
-<p>{{ 'Cloudflare Access is an independent layer. These settings control access inside RepoGlint.' if en else 'Cloudflare Access es una capa independiente. Estos ajustes controlan el acceso dentro de RepoGlint.' }}</p>
 {% if request.args.get('saved') and not confirm %}<p role="status">{{ 'Settings saved.' if en else 'Ajustes guardados.' }}</p>{% endif %}
 <form method="post" class="manage-form sharing-form">
 <input type="hidden" name="sharing_version" value="dashboard-v1">
@@ -27,4 +20,4 @@
 <p>{{ 'Guests see the full read-only dashboard for every selected repository, including private ones. Review and save your selection.' if en else 'Los invitados ven el panel completo de solo lectura de cada repositorio marcado, incluidos los privados. Revisa y guarda la selección.' }}</p>
 {% for repo in repos %}<label><input type="checkbox" name="shared" value="{{ repo.id }}" {% if repo.id in shared %}checked{% endif %}> {{ repo.slug }}</label>{% endfor %}
 </fieldset><button>{{ 'Save' if en else 'Guardar' }}</button>
-{% endif %}</form></section></main></html>
+{% endif %}</form></section>

@@ -242,13 +242,13 @@ function installAccountActions() {
   });
   tab.id = "access-settings";
   tab.setAttribute("aria-controls", panel.id);
-  document.querySelector(".manage-tabs").append(tab);
+  $("security-link").before(tab);
   const url = "/access?lang=" + document.documentElement.lang;
   let generation = 0;
   async function loadSharing(options) {
     const current = ++generation;
     try {
-      const response = await fetch(url, options);
+      const response = await fetch(url, {...options, headers: {"X-RepoGlint-Panel": "sharing"}});
       if (current !== generation) return;
       if (new URL(response.url).pathname === "/login") {
         location.assign(response.url);
@@ -369,3 +369,8 @@ $("token-form").onsubmit = event => {
 };
 
 refreshRepositories().catch(error => { $("repository-loading").textContent = error.message; });
+
+if (!demo && !guest && location.hash === "#sharing") {
+  showManagement();
+  $("access-settings").click();
+}

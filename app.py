@@ -117,6 +117,8 @@ def create_app(config=None, data=None, remote_url=None):
 
     @app.route("/access", methods=("GET", "POST"))
     def access_settings():
+        if request.method in ("GET", "HEAD") and request.headers.get("X-RepoGlint-Panel") != "sharing":
+            return redirect(url_for("index", _anchor="sharing"))
         g.auth_form = True
         en = request.args.get("lang") == "en"
         repos = registry.repositories()
