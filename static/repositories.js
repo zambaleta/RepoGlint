@@ -28,6 +28,7 @@ function actionButton(text, handler, label = text) {
 function showManagementTab(tab, repo) {
   const tabs = {repos: ["tab-repositories", "manage-repositories"], tokens: ["tab-tokens", "manage-tokens"],
     authors: ["tab-authors", "manage-authors"]};
+  if ($("sharing-panel")) tabs.sharing = ["access-settings", "sharing-panel"];
   for (const [key, [button, panel]] of Object.entries(tabs)) {
     $(button).setAttribute("aria-pressed", String(key === tab));
     $(panel).hidden = key !== tab;
@@ -230,13 +231,69 @@ async function refreshRepositories(preferred) {
   if (state.repoId !== next || !next) await openRepository(next);
 }
 
-function showManagement(tab = "repos") {
-  if (!globalThis.repoGlintDemo && !$("access-settings")) {
-    const link = el("a", t("Compartir"), "manage-download");
-    link.id = "access-settings";
-    link.href = "/access?lang=" + document.documentElement.lang;
-    document.querySelector(".manage-tabs").append(link);
+function installAccountActions() {
+  const panel = el("section");
+  panel.id = "sharing-panel";
+  panel.hidden = true;
+  $("manage-dialog").append(panel);
+  const tab = actionButton(t("Compartir"), () => {
+    showManagementTab("sharing");
+    void loadSharing();
+  });
+  tab.id = "access-settings";
+  tab.setAttribute("aria-controls", panel.id);
+  document.querySelector(".manage-tabs").append(tab);
+  const url = "/access?lang=" + document.documentElement.lang;
+  let generation = 0;
+  async function loadSharing(options) {
+    const current = ++generation;
+    try {
+      const response = await fetch(url, options);
+      if (current !== generation) return;
+      if (new URL(response.url).pathname === "/login") {
+        location.assign(response.url);
+        return;
+      }
+      if (!response.ok) throw Error();
+      const html = new DOMParser().parseFromString(await response.text(), "text/html");
+      const content = html.getElementById("sharing-content");
+      if (!content) throw Error();
+      if (current !== generation) return;
+      panel.replaceChildren(content);
+      if (options) panel.querySelector("button")?.focus();
+    } catch {
+      managementMessage(t("No se pudo completar la petición."), true);
+    }
   }
+  panel.onsubmit = event => {
+    event.preventDefault();
+    const form = event.target;
+    const body = new URLSearchParams(new FormData(form, event.submitter));
+    form.querySelectorAll("button").forEach(button => { button.disabled = true; });
+    void loadSharing({method: "POST", body}).finally(() => {
+      form.querySelectorAll("button").forEach(button => { button.disabled = false; });
+    });
+  };
+  panel.onclick = event => {
+    if (event.target.closest("a")) {
+      event.preventDefault();
+      void loadSharing();
+    }
+  };
+  api("/api/session").then(session => {
+    if (!session.authenticated) return;
+    const logout = actionButton(uiLanguage === "en" ? "Log out" : "Cerrar sesión", () =>
+      changeManagement(logout, async () => {
+        const response = await fetch("/logout", {method: "POST", body: new URLSearchParams({csrf: session.csrf})});
+        if (!response.ok || !response.redirected) throw Error(t("No se pudo completar la petición."));
+        location.assign(response.url);
+      }));
+    $("manage-close").before(logout);
+  }).catch(error => managementMessage(error.message, true));
+}
+
+function showManagement(tab = "repos") {
+  if (!demo && !$("access-settings")) installAccountActions();
   showManagementTab(tab);
   if (!$("manage-dialog").open) $("manage-dialog").showModal();
   refreshRepositories().catch(error => managementMessage(error.message, true));

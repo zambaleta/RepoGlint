@@ -342,7 +342,7 @@ test("Flask retains authentication, full management and clean ZIP", async () => 
       await page.locator("#folder-save").click();
       await page.waitForFunction(() => [...document.querySelector("#repo-form select[name=folder]").options]
         .some(option => option.value === "Authentication test folder"));
-      await page.getByRole("link", {name: "Sharing"}).click();
+      await page.getByRole("button", {name: "Sharing"}).click();
       await page.getByLabel("Access mode").selectOption("shared");
       await page.getByRole("button", {name: "Save"}).click();
       await page.getByText("Settings saved.").waitFor();
@@ -354,11 +354,13 @@ test("Flask retains authentication, full management and clean ZIP", async () => 
         await page.getByLabel("Access mode").selectOption("open");
         await page.getByRole("button", {name: "Save"}).click();
         await page.getByRole("button", {name: "Allow anyone to administer"}).click();
+        await page.getByText("Settings saved.").waitFor();
         await shared.reload();
         await shared.locator("#manage-open").click();
         await shared.locator("#manage-dialog[open]").waitFor();
         await page.getByLabel("Access mode").selectOption("protected");
         await page.getByRole("button", {name: "Save"}).click();
+        await page.getByText("Settings saved.").waitFor();
         await shared.reload();
         await shared.waitForURL("**/login");
       } finally { await visitor.close(); }
@@ -442,10 +444,12 @@ test("authenticated Spanish header fits desktop and wraps on mobile", async () =
       await page.unroute("**/api/status?*");
     }
     await page.locator("#manage-open").click();
-    await page.getByRole("link", {name: "Compartir"}).click();
+    await page.getByRole("button", {name: "Compartir"}).click();
     await page.locator("select[name=mode]").selectOption("shared");
     for (const choice of await page.locator("input[name=shared]").all()) await choice.check();
     await page.getByRole("button", {name: "Guardar"}).click();
+    await page.getByText("Ajustes guardados.").waitFor();
+    assert.equal(new URL(page.url()).pathname, "/");
     const visitor = await browser.newContext({viewport: {width: 390, height: 850}, colorScheme: "dark"});
     try {
       const shared = await visitor.newPage();
@@ -460,6 +464,14 @@ test("authenticated Spanish header fits desktop and wraps on mobile", async () =
         await shared.locator("#daily-activity").waitFor();
       }
       assert.ok(await shared.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.locator("input[name=shared]:checked").first().uncheck();
+      await page.getByRole("button", {name: "Guardar"}).click();
+      await page.waitForFunction(() => !document.querySelector(".sharing-form button").disabled);
+      assert.equal((await shared.request.get(new URL("/api/repositories", page.url()).href)).status(), 200);
+      assert.equal((await (await shared.request.get(new URL("/api/repositories", page.url()).href)).json()).repositories.length, 1);
+      await page.getByRole("button", {name: "Cerrar sesión"}).click();
+      await page.waitForURL("**/login");
+      assert.equal((await page.request.get(new URL("/api/session", page.url()).href)).status(), 401);
     } finally { await visitor.close(); }
   } finally {
     await context.close();

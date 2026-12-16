@@ -489,7 +489,7 @@ def configure_auth(app, store, username, mode):
 
     @app.get("/api/session")
     def session_info():
-        return jsonify(csrf=g.csrf)
+        return jsonify(csrf=g.csrf, authenticated=hasattr(g, "session_key"))
 
     @app.post("/api/session/activity")
     def session_activity():
