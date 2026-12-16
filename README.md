@@ -17,45 +17,44 @@ RepoGlint turns Git history into a self-hosted dashboard for public and private 
 - **Contributors:** compare activity across branches and group author aliases. RepoGlint respects a repository’s `.mailmap` when available.
 - **Repositories:** organize projects into folders, sync automatically or on demand, and work in English or Spanish.
 
-## Docker quick start (stable v1.0.0)
+## Docker quick start (stable v1.1.0)
 
-Use Docker Compose v2 with support for `!reset`, Git, OpenSSL and a POSIX shell. For host-only HTTP access, use Docker Engine 28 or later (or Docker Desktop with an equivalent engine). Start in a new directory as the non-root user who will own the data:
+Use Docker Compose v2 with support for `!reset`, Git and a POSIX shell. For host-only HTTP access, use Docker Engine 28 or later (or Docker Desktop with an equivalent engine). Start in a new directory as the non-root user who will own the data:
 
 ```sh
-git clone --branch v1.0.0 --depth 1 https://github.com/zambaleta/RepoGlint.git
+git clone --branch v1.1.0 --depth 1 https://github.com/zambaleta/RepoGlint.git
 cd RepoGlint
 (
   set -euC
   umask 077
-  mkdir -p data private
+  mkdir -p data private secrets
   cp config.example.json private/config.json
-  openssl rand -hex 24 > private/dashboard-password
-  printf 'REPOGLINT_UID=%s\nREPOGLINT_GID=%s\nREPOGLINT_IMAGE_TAG=v1.0.0\n' "$(id -u)" "$(id -g)" > .env
+  printf 'REPOGLINT_UID=%s\nREPOGLINT_GID=%s\nREPOGLINT_IMAGE_TAG=v1.1.0\n' "$(id -u)" "$(id -g)" > .env
   docker compose -f docker-compose.yaml -f docker-compose.ghcr.yaml up -d
 )
 ```
 
-Open <http://127.0.0.1:8088> on the Docker host. Use the username in `private/config.json` and read the generated password from `private/dashboard-password`. In **Manage**, add a repository as `owner/repository`. After the first sync, select a branch to explore its history.
+Open <http://127.0.0.1:8088> on the Docker host. Read the one-time code in `data/auth-codes/setup-code` and set your password. In **Settings**, add a repository as `owner/repository`. After the first sync, select a branch to explore its history.
 
-**Choose the right guide.** Stable `v1.0.0` uses HTTP Basic authentication and stores saved GitHub tokens in the local SQLite registry. Restrict access to the database and its backups. Use a trusted HTTPS reverse proxy before accessing it from another device. See the [versioned stable guide](https://github.com/zambaleta/RepoGlint/blob/v1.0.0/README.md).
+**Upgrading from v1.0.0?** That version uses HTTP Basic authentication and stores saved GitHub tokens in the local SQLite registry. Restrict access to the database and its backups. Use a trusted HTTPS reverse proxy before accessing it from another device. See the [versioned stable guide](https://github.com/zambaleta/RepoGlint/blob/v1.0.0/README.md).
 
-The **development image** adds browser sessions and recovery codes, encrypted token storage, and opt-in guest dashboards for selected repositories. The deployment and recovery reference below covers this version. [HTTPS setup](#https-for-lan-and-nas-access) · [Private repositories](#use-repoglint) · [Account recovery](#first-sign-in-and-password-recovery) · [Token key backup and restore](#back-up-or-recover-the-github-token-key)
+**Stable v1.1.0** includes browser sessions and recovery codes, encrypted token storage, and opt-in guest dashboards for selected repositories. The deployment and recovery reference below covers this version. [HTTPS setup](#https-for-lan-and-nas-access) · [Private repositories](#use-repoglint) · [Account recovery](#first-sign-in-and-password-recovery) · [Token key backup and restore](#back-up-or-recover-the-github-token-key)
 
-## Development deployment requirements
+## Deployment requirements
 
 - Docker Engine or Docker Desktop and Docker Compose v2. The published image supports Linux on AMD64 and ARM64.
 - Storage on the Docker host's local filesystem for Git mirrors and SQLite databases, and outbound HTTPS access to GHCR and GitHub.
 - A GitHub token only for repositories that require authentication. Use a fine-grained personal access token limited to the intended repositories, with read access to Contents and Metadata.
 
-## Install the development image
+## Install the stable image
 
-The development image is published to GHCR for AMD64 and ARM64. For access from the Docker host itself, save the following as `compose.yaml` in your project folder. For access from a NAS or another device, use the [HTTPS setup](#https-for-lan-and-nas-access) instead.
+The stable image is published to GHCR for AMD64 and ARM64. For access from the Docker host itself, save the following as `compose.yaml` in your project folder. For access from a NAS or another device, use the [HTTPS setup](#https-for-lan-and-nas-access) instead.
 
 ```yaml
 name: repoglint
 services:
   repoglint:
-    image: "ghcr.io/zambaleta/repoglint:${REPOGLINT_IMAGE_TAG:-dev}"
+    image: "ghcr.io/zambaleta/repoglint:${REPOGLINT_IMAGE_TAG:-v1.1.0}"
     user: "${REPOGLINT_UID:-1000}:${REPOGLINT_GID:-1000}"
     restart: unless-stopped
     environment:
@@ -140,7 +139,7 @@ Caddy issues and renews a certificate for your NAS or Docker host from a private
 3. Set the variables below in `.env` or the Docker project manager. Replace the example with the host's actual LAN IPv4 address. If you have a LAN DNS name, you can use it for `REPOGLINT_HTTPS_HOST` and keep the IPv4 address in `REPOGLINT_HTTPS_BIND`. Keep the IP stable, for example with a DHCP reservation. The optional `REPOGLINT_HTTPS_PORT` defaults to `8443`. Use a free port and keep the server off Internet port forwarding.
 
    ```dotenv
-   REPOGLINT_IMAGE=ghcr.io/zambaleta/repoglint:dev
+   REPOGLINT_IMAGE=ghcr.io/zambaleta/repoglint:v1.1.0
    REPOGLINT_HTTPS_HOST=192.0.2.10
    REPOGLINT_HTTPS_BIND=192.0.2.10
    ```
@@ -168,8 +167,8 @@ Tailscale is optional. If the Tailscale IP is assigned to the Docker host itself
 
 | Tag | Use |
 | --- | --- |
-| `latest` | Follows the newest published stable version (currently `v1.0.0`). |
-| `v1.0.0` and other `vX.Y.Z` tags | Select a specific stable version. |
+| `latest` | Follows the newest published stable version (currently `v1.1.0`). |
+| `v1.1.0` and other `vX.Y.Z` tags | Select a specific stable version. |
 | `dev` | Follows the most recent manually published development build from `main`. Use it for testing. |
 
 Use the Compose files and setup instructions that match the selected version. See the [GHCR package](https://github.com/zambaleta/RepoGlint/pkgs/container/repoglint) for the available tags.
